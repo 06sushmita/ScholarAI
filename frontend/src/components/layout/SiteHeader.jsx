@@ -17,6 +17,7 @@ const ROLE_ITEMS = {
   admin: [
     { to: "/admin/schemes", label: "Scheme monitor", key: "admin-schemes" },
     { to: "/admin/extraction", label: "Extraction", key: "admin-extraction" },
+    { to: "/admin/processing", label: "Rule drafts", key: "admin-processing" },
     { to: "/admin/users", label: "Users", key: "admin-users" },
   ],
 };

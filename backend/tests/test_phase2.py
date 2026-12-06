@@ -213,7 +213,7 @@ class TestPhase2Api:
         assert run["status"] == "failed" and "llm_invalid_response" in run["error"]
         assert client.get(f"/api/admin/schemes/{sid}/rule-drafts", headers=h).json()["latest"] is None
 
-    @pytest.mark.parametrize("pdf,status", [(make_pdf([None], image_only=True), "requires_manual_review"), (b"%PDF-1.4 broken", "failed")])
+    @pytest.mark.parametrize("pdf,status", [(make_pdf([None], image_only=True), "requires_manual_review"), (b"%PDF-1.4 broken", "failed")], ids=["scanned", "corrupted"])
     def test_bad_pdfs_recorded_and_retry(self, seeded, pdf, status):
         client, h, sid, portal, settings = seeded
         _use_pdf(client, portal, settings, pdf)

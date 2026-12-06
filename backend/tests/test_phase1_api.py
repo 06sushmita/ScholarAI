@@ -13,7 +13,8 @@ PROFILE = {"full_name": "Test Student A", "gender": "female", "category": "OBC",
 
 class TestDatabase:
     def test_collections_registered(self):
-        assert len(COLLECTIONS) == 10
+        assert {"users", "student_profiles", "scholarships", "scholarship_rules", "scheme_source_records",
+                "scheme_extracted_content", "discovery_logs", "documents", "eligibility_results", "audit_logs"} <= set(COLLECTIONS)
 
     def test_schema_and_unique_indexes_enforced(self, app_client):
         from pymongo import MongoClient

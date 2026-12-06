@@ -16,6 +16,8 @@ import SchemeDetailPage from "@/pages/SchemeDetailPage";
 import AdminSchemesPage from "@/pages/admin/AdminSchemesPage";
 import AdminExtractionPage from "@/pages/admin/AdminExtractionPage";
 import AdminUsersPage from "@/pages/admin/AdminUsersPage";
+import AdminProcessingPage from "@/pages/admin/AdminProcessingPage";
+import AdminSchemeReviewPage from "@/pages/admin/AdminSchemeReviewPage";
 
 function App() {
   return (
@@ -34,6 +36,8 @@ function App() {
             <Route path="profile" element={<RequireAuth role="student"><ProfilePage /></RequireAuth>} />
             <Route path="admin/schemes" element={<RequireAuth role="admin"><AdminSchemesPage /></RequireAuth>} />
             <Route path="admin/extraction" element={<RequireAuth role="admin"><AdminExtractionPage /></RequireAuth>} />
+            <Route path="admin/processing" element={<RequireAuth role="admin"><AdminProcessingPage /></RequireAuth>} />
+            <Route path="admin/processing/:schemeId" element={<RequireAuth role="admin"><AdminSchemeReviewPage /></RequireAuth>} />
             <Route path="admin/users" element={<RequireAuth role="admin"><AdminUsersPage /></RequireAuth>} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

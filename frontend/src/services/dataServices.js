@@ -22,5 +22,13 @@ export const adminService = {
   retry: async (id) => (await apiClient.post(`/admin/schemes/${id}/retry`)).data,
   review: async (id, note) => (await apiClient.post(`/admin/schemes/${id}/review`, { note })).data,
   users: () => get("/users"),
+  processingStatus: () => get("/admin/content-processing/status"),
+  processContent: async (id) => (await apiClient.post(`/admin/schemes/${id}/process-content`)).data,
+  retryProcessing: async (id) => (await apiClient.post(`/admin/schemes/${id}/retry-processing`)).data,
+  extractRules: async (id) => (await apiClient.post(`/admin/schemes/${id}/extract-rules`)).data,
+  documents: (id) => get(`/admin/schemes/${id}/documents`, { include_pages: true }),
+  extractedContent: (id) => get(`/admin/schemes/${id}/extracted-content`),
+  ruleDrafts: (id) => get(`/admin/schemes/${id}/rule-drafts`),
+  unmapped: (id, status = "all") => get(`/admin/schemes/${id}/unmapped-conditions`, { status }),
   setRole: async (userId, role) => (await apiClient.patch(`/users/${userId}/role`, { role })).data,
 };
