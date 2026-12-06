@@ -131,6 +131,18 @@ class InMemoryCollection:
             if _matches(d, query):
                 if "$set" in update:
                     d.update(copy.deepcopy(update["$set"]))
+                if "$inc" in update:
+                    for k, val in update["$inc"].items():
+                        d[k] = (d.get(k) or 0) + val
+                if "$push" in update:
+                    for k, val in update["$push"].items():
+                        lst = d.setdefault(k, [])
+                        if isinstance(val, dict) and "$each" in val:
+                            lst.extend(copy.deepcopy(val["$each"]))
+                            if isinstance(val.get("$slice"), int) and val["$slice"] < 0:
+                                d[k] = lst[val["$slice"]:]
+                        else:
+                            lst.append(copy.deepcopy(val))
                 if "$addToSet" in update:
                     for k, val in update["$addToSet"].items():
                         lst = d.setdefault(k, [])
@@ -164,11 +176,68 @@ class InMemoryCollection:
         return _Result(deleted=0)
 
     async def find_one_and_update(self, query: dict, update: dict, upsert: bool = False, projection=None, return_document=None):
-        await self.update_one(query, update, upsert=upsert)
-        return await self.find_one(query, projection)
+        from pymongo import ReturnDocument
+        for d in self.docs:
+            if _matches(d, query):
+                before = copy.deepcopy(d)
+                self._apply_update(d, update)
+                target = before if return_document == ReturnDocument.BEFORE else d
+                return _apply_proj(target, projection)
+        if upsert:
+            new_doc = {k: copy.deepcopy(v) for k, v in query.items() if not k.startswith("$") and not isinstance(v, dict)}
+            if "$setOnInsert" in update:
+                new_doc.update(copy.deepcopy(update["$setOnInsert"]))
+            self._apply_update(new_doc, update)
+            self.docs.append(new_doc)
+            return None if return_document == ReturnDocument.BEFORE else _apply_proj(new_doc, projection)
+        return None
+
+    def _apply_update(self, d: dict, update: dict):
+        if "$set" in update:
+            d.update(copy.deepcopy(update["$set"]))
+        if "$inc" in update:
+            for k, val in update["$inc"].items():
+                d[k] = (d.get(k) or 0) + val
+        if "$push" in update:
+            for k, val in update["$push"].items():
+                lst = d.setdefault(k, [])
+                if isinstance(val, dict) and "$each" in val:
+                    lst.extend(copy.deepcopy(val["$each"]))
+                    if isinstance(val.get("$slice"), int) and val["$slice"] < 0:
+                        d[k] = lst[val["$slice"]:]
+                else:
+                    lst.append(copy.deepcopy(val))
+        if "$addToSet" in update:
+            for k, val in update["$addToSet"].items():
+                lst = d.setdefault(k, [])
+                if val not in lst:
+                    lst.append(copy.deepcopy(val))
 
     def aggregate(self, pipeline: list):
-        return _Cursor([])
+        docs = [copy.deepcopy(d) for d in self.docs]
+        for stage in pipeline or []:
+            if "$match" in stage:
+                docs = [d for d in docs if _matches(d, stage["$match"])]
+            elif "$group" in stage:
+                spec = stage["$group"]
+                id_expr = spec.get("_id")
+                groups = {}
+                for d in docs:
+                    if isinstance(id_expr, str) and id_expr.startswith("$"):
+                        gk = _get_nested(d, id_expr[1:])
+                        hk = gk
+                    elif isinstance(id_expr, dict):
+                        gk = {k: (_get_nested(d, v[1:]) if isinstance(v, str) and v.startswith("$") else v) for k, v in id_expr.items()}
+                        hk = tuple(sorted(gk.items()))
+                    else:
+                        gk, hk = id_expr, id_expr
+                    if hk not in groups:
+                        groups[hk] = {"_id": gk, **{k: 0 for k in spec if k != "_id"}}
+                    for k, acc in spec.items():
+                        if k != "_id" and isinstance(acc, dict) and "$sum" in acc:
+                            groups[hk][k] += acc["$sum"] if isinstance(acc["$sum"], (int, float)) else 1
+                docs = list(groups.values())
+        return _Cursor(docs)
 
 
 class InMemoryDatabase:

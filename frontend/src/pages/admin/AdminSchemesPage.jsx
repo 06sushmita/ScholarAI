@@ -62,6 +62,11 @@ function SchemeDocumentsPanel({ scheme, onClose }) {
               Rule versions
             </Link>
           </Button>
+          <Button asChild size="sm" variant="outline">
+            <Link to="/admin/rules" data-testid="verify-rules-link">
+              Verify rules
+            </Link>
+          </Button>
           <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
         </div>
       </div>

@@ -108,6 +108,37 @@ class RuleService:
         return {"draft_set_id": draft["id"], "draft_set_version": draft["version"], "imported": len(imported), "skipped_existing": skipped,
                 "rule_ids": imported}
 
+    async def import_all_drafts(self, actor) -> dict:
+        """Import unimported latest AI rule drafts across all schemes into eligibility_rules and run verification gates."""
+        scheme_ids = await self.db.scholarship_rules.distinct("scheme_id")
+        total_imported, total_skipped, schemes_processed = 0, 0, 0
+        for sid in scheme_ids:
+            if not sid or not await self.db.scholarships.count_documents({"id": sid}, limit=1):
+                continue
+            res = await self.import_drafts(sid, actor)
+            total_imported += res["imported"]
+            total_skipped += res["skipped_existing"]
+            if res["imported"] > 0:
+                schemes_processed += 1
+        return {"imported": total_imported, "skipped_existing": total_skipped, "schemes_processed": schemes_processed}
+
+    async def count_unimported_draft_schemes(self) -> int:
+        """Count schemes whose latest AI rule draft has conditions not yet imported into eligibility_rules."""
+        scheme_ids = await self.db.scholarship_rules.distinct("scheme_id")
+        count = 0
+        for sid in scheme_ids:
+            if not sid:
+                continue
+            draft = await self.db.scholarship_rules.find_one({"scheme_id": sid}, {"_id": 0, "id": 1, "conditions": 1}, sort=[("version", -1)])
+            conds = (draft or {}).get("conditions") or []
+            if not conds:
+                continue
+            for r in conds:
+                if not await self.db.eligibility_rules.count_documents({"origin.draft_rule_id": r.get("id"), "origin.draft_set_id": draft["id"]}, limit=1):
+                    count += 1
+                    break
+        return count
+
     def _new_rule(self, scheme, fields, actor, rule_key=None, version=1) -> dict:
         now = now_iso()
         return {"id": new_id(), "rule_key": rule_key or new_id(), "version": version, "is_head": True, "scheme_id": scheme["id"],

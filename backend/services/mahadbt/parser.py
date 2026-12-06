@@ -45,6 +45,7 @@ class ListingEntry:
     gr_links_ignored: int = 0
     control_index: Optional[int] = None
     scheme_identifier: Optional[str] = None
+    inline_details_html: Optional[str] = None
 
 
 @dataclass
@@ -138,6 +139,38 @@ def control_label(control: Tag) -> str:
     return normalize_text(control.get("value") if control.name == "input" else _text(control)) or normalize_text(control.get("title") or control.get("aria-label"))
 
 
+MODAL_ID_RE = re.compile(r"openModal\s*\(\s*['\"]([^'\"]+)['\"]\s*\)", re.IGNORECASE)
+
+
+def _inline_modal_html(soup: BeautifulSoup, control: Tag) -> Optional[str]:
+    onclick = control.get("onclick") or ""
+    m = MODAL_ID_RE.search(onclick)
+    if not m:
+        return None
+    modal_id = m.group(1).strip()
+    if is_gr_link(modal_id, modal_id) or "benefit" in modal_id.lower():
+        return None
+    modal = soup.find(id=modal_id)
+    return str(modal) if modal is not None else None
+
+
+def _row_fields(container: Tag, control: Tag) -> tuple[Optional[str], Optional[str]]:
+    """For 4+ column MahaDBT tables (Department | Category/Note | Scheme Name | Actions), pick exact columns."""
+    if container.name != "tr":
+        return None, None
+    tds = container.find_all("td", recursive=False)
+    if len(tds) < 4:
+        return None, None
+    action_idx = next((i for i, td in enumerate(tds) if control in td.descendants), -1)
+    if action_idx < 3:
+        return None, None
+    name = normalize_text(_text(tds[2]))
+    dept = normalize_text(_text(tds[0]))
+    if not name or ACTION_LABEL_RE.match(name) or len(name) < 4:
+        return None, None
+    return name, (dept if dept and not ACTION_LABEL_RE.match(dept) else None)
+
+
 def parse_listing(html: str, base_url: str) -> list[ListingEntry]:
     soup = BeautifulSoup(html or "", "html.parser")
     entries, seen, ordinal = [], set(), -1
@@ -147,21 +180,23 @@ def parse_listing(html: str, base_url: str) -> list[ListingEntry]:
             continue
         ordinal += 1  # position among Details controls, used to click the same control in a browser
         container = _entry_container(control)
-        name = _scheme_name(container)
+        row_name, row_dept = _row_fields(container, control)
+        name = row_name or _scheme_name(container)
         if not name:
             continue
         url = _control_url(control, base_url)
         if url and is_gr_link(url, label):
             url = None
         gr_count = sum(1 for a in container.find_all(["a", "button"]) if is_gr_link(a.get("href") or "", _text(a)))
-        department = _department(container)
+        department = row_dept or _department(container)
         key = (name.casefold(), (department or "").casefold(), url or f"#control-{ordinal}")
         if key in seen:
             continue
         seen.add(key)
         entries.append(ListingEntry(name=name, department=department, category=_labelled(container, "category"),
                                     details_url=url, gr_links_ignored=gr_count, control_index=ordinal,
-                                    scheme_identifier=_identifier(container, control, url)))
+                                    scheme_identifier=_identifier(container, control, url),
+                                    inline_details_html=_inline_modal_html(soup, control)))
     return entries
 
 
@@ -249,7 +284,15 @@ def _sections(root: Tag) -> list[dict]:
             sections.append({"heading": current["heading"], "text": text})
 
     for el in root.find_all(True):
-        if el.name in label_tags or (el.name in ("strong", "b", "label") and _text(el).endswith(":") and len(_text(el)) < 120):
+        is_bold_heading = (
+            el.name in ("strong", "b", "label")
+            and len(_text(el)) < 120
+            and (
+                _text(el).endswith(":")
+                or (el.parent is not None and el.parent.name == "p" and normalize_text(_text(el.parent)) == normalize_text(_text(el)))
+            )
+        )
+        if el.name in label_tags or is_bold_heading:
             if el.name == "th" and el.find_next_sibling("td") is not None:
                 flush()
                 current = {"heading": _text(el).rstrip(":"), "parts": [_text(el.find_next_sibling("td"))]}

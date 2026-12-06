@@ -89,7 +89,11 @@ class BrowserRenderer:
 
     async def _new_page(self):
         await self._ensure()
-        ctx = await self._browser.new_context(user_agent="MaharashtraScholarshipAssistant/0.2 (eligibility research; respectful crawler)")
+        ctx = await self._browser.new_context(
+            user_agent="MaharashtraScholarshipAssistant/0.2 (eligibility research; respectful crawler)",
+            locale="en-US",
+        )
+        await ctx.add_cookies([{"name": "GUEST_LANGUAGE_ID", "value": "en_US", "url": self._s.mahadbt_base_url}])
         await ctx.route("**/*", self._route)
         return ctx, await ctx.new_page()
 

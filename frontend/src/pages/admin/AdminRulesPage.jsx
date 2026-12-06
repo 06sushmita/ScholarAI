@@ -43,13 +43,32 @@ const SchemeActions = ({ schemeId }) => {
 };
 
 const RulesTab = ({ facets }) => {
+  const qc = useQueryClient();
   const [f, setF] = useState(EMPTY);
   const [page, setPage] = useState(1);
   const set = (k) => (v) => { setF((p) => ({ ...p, [k]: v })); setPage(1); };
   const q = useQuery({ queryKey: ["rules", "list", f, page], queryFn: () => ruleService.list({ ...f, page, page_size: 50 }), placeholderData: (p) => p });
+  const importAll = useMutation({
+    mutationFn: () => ruleService.importAllDrafts(),
+    onSuccess: (d) => {
+      toast.success(`Imported ${d.imported} AI draft rule(s) across ${d.schemes_processed} scheme(s)`);
+      qc.invalidateQueries({ queryKey: ["rules"] });
+      qc.invalidateQueries({ queryKey: ["admin"] });
+    },
+    onError: (e) => toast.error(normalizeError(e).message),
+  });
+  const unimportedCount = facets?.unimported_draft_schemes || 0;
   const schemes = (facets?.schemes || []).filter((s) => (!f.category || s.category === f.category) && (!f.department || s.department === f.department));
   return (
     <div>
+      {unimportedCount > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="unimported-drafts-banner">
+          <span>{unimportedCount} scheme(s) have extracted AI rule drafts ready to import for verification.</span>
+          <Button size="sm" onClick={() => importAll.mutate()} disabled={importAll.isPending} data-testid="import-all-drafts-banner-button">
+            {importAll.isPending ? "Importing…" : "Import all AI drafts"}
+          </Button>
+        </div>
+      )}
       <div className="mb-4 grid grid-cols-2 gap-3 rounded-lg border bg-white p-4 md:grid-cols-4 xl:grid-cols-8" data-testid="rule-filters">
         <Sel label="Category" value={f.category} onChange={set("category")} options={facets?.categories || []} testId="filter-category" />
         <Sel label="Department" value={f.department} onChange={set("department")} options={facets?.departments || []} testId="filter-department" />
@@ -63,7 +82,12 @@ const RulesTab = ({ facets }) => {
       </div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground" data-testid="rules-total">{q.data ? `${q.data.total} rule(s)` : ""}</p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {!f.scheme_id && (
+            <Button size="sm" variant={unimportedCount > 0 ? "default" : "outline"} onClick={() => importAll.mutate()} disabled={importAll.isPending} data-testid="import-all-drafts-button">
+              {importAll.isPending ? "Importing…" : "Import all AI drafts"}
+            </Button>
+          )}
           {f.scheme_id && <SchemeActions schemeId={f.scheme_id} />}
           {JSON.stringify(f) !== JSON.stringify(EMPTY) && <Button size="sm" variant="ghost" onClick={() => setF(EMPTY)} data-testid="clear-filters">Clear filters</Button>}
         </div>

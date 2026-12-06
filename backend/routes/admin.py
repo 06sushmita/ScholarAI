@@ -18,7 +18,10 @@ _tasks: set = set()
 
 def _service(request: Request) -> DiscoveryService:
     factory = getattr(request.app.state, "discovery_factory", None)
-    return factory(get_db(request)) if factory else DiscoveryService(get_db(request), request.app.state.settings)
+    if factory:
+        return factory(get_db(request))
+    return DiscoveryService(get_db(request), request.app.state.settings,
+                            llm_service=getattr(request.app.state, "llm", None), auto_extract=True)
 
 
 def _spawn(coro):

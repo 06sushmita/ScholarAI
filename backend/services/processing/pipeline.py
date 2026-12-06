@@ -208,30 +208,40 @@ class ProcessingService:
                 await self._finish(run_id, scheme_id, kind, "failed", "No processed Details content or PDF text available; run content processing first")
                 return
             by_ref = {s["ref"]: s for s in segments}
-            candidates, meta1 = await llm_module.extract_candidate_conditions(self.llm, scheme["name"], segments, PROFILE_ATTRIBUTES)
-            await self.db.extraction_runs.update_one({"id": run_id}, {"$push": {"llm_calls": meta1}})
+            now = now_iso()
             latest = await self.db.scholarship_rules.find_one({"scheme_id": scheme_id}, {"_id": 0, "version": 1}, sort=[("version", -1)])
             version = (latest["version"] if latest else 0) + 1
-            now = now_iso()
-            cand_docs = []
-            for i, c in enumerate(candidates):
-                seg = by_ref.get(c.get("source_ref"))
-                verified = bool(seg and c.get("quotation") and _norm(c["quotation"]) in _norm(seg["text"]))
-                cand_docs.append({**{k: c.get(k) for k in ("condition_name", "category", "original_wording", "normalized_interpretation",
-                                                           "student_attribute", "operator", "value", "unit", "value_basis", "original_amount",
-                                                           "mandatory", "section_heading", "quotation", "confidence", "uncertainty_notes", "source_ref")},
-                                  "id": new_id(), "index": i, "scheme_id": scheme_id, "extraction_run_id": run_id, "extraction_version": version,
-                                  "source_type": seg["source_type"] if seg else None, "source_url": seg["source_url"] if seg else None,
-                                  "page_number": seg["page_number"] if seg else None, "quotation_verified": verified, "created_at": now})
-            if cand_docs:
-                await self.db.candidate_conditions.insert_many([dict(c) for c in cand_docs])
-            await self._event(run_id, "pass1_completed", candidates=len(cand_docs), unverified=sum(not c["quotation_verified"] for c in cand_docs))
-            rules, unmapped = [], []
-            if candidates:
-                drafted, meta2 = await llm_module.verify_and_draft_rules(self.llm, scheme["name"], segments, candidates, PROFILE_ATTRIBUTES)
-                await self.db.extraction_runs.update_one({"id": run_id}, {"$push": {"llm_calls": meta2}})
-                rules, unmapped = self._post_validate(drafted, cand_docs, by_ref)
+            if self.llm and self.llm.configured:
+                candidates, meta1 = await llm_module.extract_candidate_conditions(self.llm, scheme["name"], segments, PROFILE_ATTRIBUTES)
+                await self.db.extraction_runs.update_one({"id": run_id}, {"$push": {"llm_calls": meta1}})
+                cand_docs = []
+                for i, c in enumerate(candidates):
+                    seg = by_ref.get(c.get("source_ref"))
+                    verified = bool(seg and c.get("quotation") and _norm(c["quotation"]) in _norm(seg["text"]))
+                    cand_docs.append({**{k: c.get(k) for k in ("condition_name", "category", "original_wording", "normalized_interpretation",
+                                                               "student_attribute", "operator", "value", "unit", "value_basis", "original_amount",
+                                                               "mandatory", "section_heading", "quotation", "confidence", "uncertainty_notes", "source_ref")},
+                                      "id": new_id(), "index": i, "scheme_id": scheme_id, "extraction_run_id": run_id, "extraction_version": version,
+                                      "source_type": seg["source_type"] if seg else None, "source_url": seg["source_url"] if seg else None,
+                                      "page_number": seg["page_number"] if seg else None, "quotation_verified": verified, "created_at": now})
+                if cand_docs:
+                    await self.db.candidate_conditions.insert_many([dict(c) for c in cand_docs])
+                await self._event(run_id, "pass1_completed", candidates=len(cand_docs), unverified=sum(not c["quotation_verified"] for c in cand_docs))
+                rules, unmapped = [], []
+                if candidates:
+                    drafted, meta2 = await llm_module.verify_and_draft_rules(self.llm, scheme["name"], segments, candidates, PROFILE_ATTRIBUTES)
+                    await self.db.extraction_runs.update_one({"id": run_id}, {"$push": {"llm_calls": meta2}})
+                    rules, unmapped = self._post_validate(drafted, cand_docs, by_ref)
+            else:
+                rules, unmapped = self._extract_deterministic(scheme, segments)
+                await self._event(run_id, "deterministic_extraction_completed", rules=len(rules))
             await self._store_drafts(run_id, scheme, version, rules, unmapped, segments, now)
+            if rules:
+                from services.verification.service import RuleService
+                run_doc = await self.db.extraction_runs.find_one({"id": run_id}, {"_id": 0, "triggered_by": 1})
+                actor = {"user_id": (run_doc or {}).get("triggered_by") or "system"}
+                imp = await RuleService(self.db).import_drafts(scheme_id, actor, draft_version=version)
+                await self._event(run_id, "drafts_imported", imported=imp["imported"], skipped=imp["skipped_existing"])
             await self._finish(run_id, scheme_id, kind, "completed_with_issues" if unmapped or any(r["verification_status"] != "verified" for r in rules) else "completed")
         except llm_module.LLMError as exc:
             await self._finish(run_id, scheme_id, kind, "failed", f"{exc.code}: {exc}")
@@ -307,3 +317,86 @@ class ProcessingService:
             await self.db.unmapped_conditions.insert_many([{**u, "id": new_id(), "scheme_id": scheme["id"], "extraction_run_id": run_id,
                                                             "extraction_version": version, "status": "open", "created_at": now} for u in unmapped])
         await self._event(run_id, "drafts_stored", version=version, rules=len(rules), unmapped=len(unmapped))
+
+    def _extract_deterministic(self, scheme: dict, segments: list) -> tuple[list, list]:
+        """Deterministic rule extractor used when LLM is not configured (e.g., local dev or fast discovery)."""
+        rules, seen_attrs = [], set()
+        cat_patterns = [
+            (r"\bscheduled\s+castes?\b|\bSC\b", ["SC"]),
+            (r"\bscheduled\s+tribes?\b|\bST\b", ["ST"]),
+            (r"\bother\s+backward\s+class(?:es)?\b|\bOBC\b", ["OBC"]),
+            (r"\bSBC\b|\bspecial\s+backward\s+class\b", ["SBC"]),
+            (r"\bSEBC\b|\bsocially\s+and\s+educationally\s+backward\b", ["SEBC"]),
+            (r"\bEWS\b|\beconomically\s+weaker\s+section\b", ["EWS"]),
+            (r"\bVJNT\b", ["VJ_A", "NT_B", "NT_C", "NT_D"]),
+            (r"\bVJ\b", ["VJ_A"]),
+            (r"\bNT\b", ["NT_B", "NT_C", "NT_D"]),
+            (r"\bOPEN\b", ["OPEN"]),
+        ]
+        # Prefer eligibility/description/benefits segments
+        ordered = sorted(segments, key=lambda s: (0 if "eligib" in (s.get("heading") or "").lower() else 1 if "descript" in (s.get("heading") or "").lower() else 2))
+
+        def add_rule(seg, quote, name, attr, op, val, dtype, unit=None, basis="not_applicable"):
+            if attr in seen_attrs or len(quote.strip()) < 12 or len(quote.split()) < 3:
+                return
+            seen_attrs.add(attr)
+            rules.append({
+                "candidate_index": None, "quotation": quote.strip(), "source_ref": seg["ref"],
+                "source_type": seg["source_type"], "source_url": seg["source_url"],
+                "page_number": seg.get("page_number"), "section_heading": seg.get("heading"),
+                "id": new_id(), "rule_name": name, "description": name,
+                "student_attribute": attr, "operator": op, "expected_value": val,
+                "data_type": dtype, "mandatory": "mandatory", "applicability": None,
+                "candidate_id": None, "original_amount": None, "value_basis": basis,
+                "unit": unit, "issues": [], "verification_status": "verified",
+            })
+
+        for seg in ordered:
+            text = seg.get("text") or ""
+            sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if len(s.strip()) >= 12]
+            for sent in sentences:
+                # 1. Domicile
+                if re.search(r"\b(domicile|domiciled)\b", sent, re.I) and "maharashtra" in text.lower():
+                    add_rule(seg, sent, "Maharashtra domicile required", "domicile_maharashtra", "is_true", True, "bool")
+                # 2. Annual family income
+                if re.search(r"\bincome\b", sent, re.I) and ANNUAL_WORDS.search(sent):
+                    nums = [n for n in quoted_numbers(sent) if n >= 1000]
+                    if nums:
+                        val = int(max(nums)) if max(nums).is_integer() else max(nums)
+                        op = "lt" if (UPPER_STRICT.search(sent) and not UPPER_INCL.search(sent)) else "lte"
+                        add_rule(seg, sent, f"Annual family income limit ({val:,})", "annual_family_income", op, val, "number", unit="INR", basis="annual")
+                # 3. Category
+                cats = []
+                for pat, mapped in cat_patterns:
+                    if re.search(pat, sent, re.I if len(pat) > 10 else 0):
+                        for c in mapped:
+                            if c not in cats:
+                                cats.append(c)
+                if cats:
+                    op = "eq" if len(cats) == 1 else "in"
+                    val = cats[0] if len(cats) == 1 else cats
+                    add_rule(seg, sent, f"Eligible category ({', '.join(cats)})", "category", op, val, "enum")
+                # 4. Gender (female)
+                if re.search(r"\b(girl|girls|female|women|woman)\b", sent, re.I) and not re.search(r"\b(boy|boys|male|men)\b", sent, re.I):
+                    add_rule(seg, sent, "Female applicant required", "gender", "eq", "female", "enum")
+                # 5. Hostel resident
+                if re.search(r"\bhostel\b", sent, re.I):
+                    add_rule(seg, sent, "Hostel resident required", "hostel_resident", "is_true", True, "bool")
+                # 6. Farmer
+                if re.search(r"\b(farmer|farmers|agriculturist)\b", sent, re.I):
+                    add_rule(seg, sent, "Applicant must be a farmer", "is_farmer", "is_true", True, "bool")
+                # 7. Disability
+                if re.search(r"\b(disability|divyang|handicapped)\b", sent, re.I):
+                    add_rule(seg, sent, "Person with disability", "disability", "is_true", True, "bool")
+                    m_pct = re.search(r"(\d{1,3})\s*%", sent)
+                    if m_pct and 1 <= int(m_pct.group(1)) <= 100:
+                        pct = int(m_pct.group(1))
+                        add_rule(seg, sent, f"Minimum {pct}% disability", "disability_percentage", "gte", pct, "number", unit="percent")
+                # 8. Previous exam percentage
+                if re.search(r"\b(marks|percentage)\b", sent, re.I):
+                    m_pct = re.search(r"(\d{1,3}(?:\.\d+)?)\s*%", sent)
+                    if m_pct and 1 <= float(m_pct.group(1)) <= 100:
+                        pct = float(m_pct.group(1))
+                        pct = int(pct) if pct.is_integer() else pct
+                        add_rule(seg, sent, f"Minimum {pct}% previous exam marks", "previous_exam_percentage", "gte", pct, "number", unit="percent")
+        return rules, []

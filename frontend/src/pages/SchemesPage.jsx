@@ -14,7 +14,7 @@ export default function SchemesPage() {
   const [q, setQ] = useState("");
   const [department, setDepartment] = useState("");
   const [category, setCategory] = useState("");
-  const params = { q: q || undefined, department: department || undefined, category: category || undefined, page_size: 100 };
+  const params = { q: q || undefined, department: department || undefined, category: category || undefined, extracted_only: true, page_size: 100 };
   const query = useQuery({ queryKey: ["schemes", params], queryFn: () => schemeService.list(params) });
   const data = query.data;
   return (

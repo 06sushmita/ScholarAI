@@ -68,8 +68,6 @@ async def retry_processing(scheme_id: str, request: Request, admin: dict = Depen
 
 @router.post("/schemes/{scheme_id}/extract-rules", status_code=202)
 async def extract_rules(scheme_id: str, request: Request, admin: dict = Depends(admin_only)):
-    if not request.app.state.llm.configured:
-        raise HTTPException(status_code=503, detail="LLM is not configured")
     return await _start(request, scheme_id, "rule_extraction", admin,
                         lambda svc, rid: svc.extract_rules(rid, scheme_id), "rules.extraction_started")
 

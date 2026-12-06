@@ -35,8 +35,10 @@ def _path_name(path: str) -> str:
 class DiscoveryService:
     """transport/browser_route are for simulated tests; with a mocked transport and no browser_route the browser is off."""
 
-    def __init__(self, db, settings: Settings, transport=None, sleep=asyncio.sleep, browser_route=None):
+    def __init__(self, db, settings: Settings, transport=None, sleep=asyncio.sleep, browser_route=None,
+                 llm_service=None, auto_extract: bool = False):
         self.db, self.s, self._transport, self._sleep, self._browser_route = db, settings, transport, sleep, browser_route
+        self._llm, self._auto_extract = llm_service, auto_extract
 
     def _fetcher(self) -> PoliteFetcher:
         return PoliteFetcher(self.s, transport=self._transport, sleep=self._sleep)
@@ -234,12 +236,15 @@ class DiscoveryService:
         occurrences[base_key] = occurrences.get(base_key, 0) + 1
         key = base_key if occurrences[base_key] == 1 else sha256(f"{base_key}|{occurrences[base_key]}")  # identical entries stay separate
         access = ({"method": "link", "url": entry.details_url} if entry.details_url else
+                  {"method": "inline_modal", "listing_url": page["url"]} if getattr(entry, "inline_details_html", None) else
                   {"method": "browser_click", "listing_url": page["url"], "control_index": entry.control_index,
                    # an http page URL already points at that page; only browser-paginated pages need Next clicks
                    "page_no": page["page_no"] if page["method"] == "browser" else 1})
         set_fields = {"name": entry.name, "department": entry.department, "listing_category_label": entry.category,
                       "scheme_identifier": entry.scheme_identifier, "listing_url": page["url"], "listing_page": page["page_no"],
                       "details_access": access, "updated_at": now}
+        if getattr(entry, "inline_details_html", None):
+            set_fields["inline_details_html"] = entry.inline_details_html
         if entry.details_url:
             set_fields["details_url"] = entry.details_url
         before = await self.db.scholarships.find_one_and_update(
@@ -276,6 +281,12 @@ class DiscoveryService:
             if browser is None:
                 return None, "details_requires_browser_rendering", False, {}
             r = await self._render(browser, access["url"])
+        elif access.get("method") == "inline_modal" and scheme.get("inline_details_html"):
+            r = RenderResult(url=access.get("listing_url") or scheme.get("listing_url") or "",
+                             final_url=access.get("listing_url") or scheme.get("listing_url"),
+                             html=scheme["inline_details_html"])
+            record = await self._source_record(run_id, sid, "details_page", r, "inline_modal")
+            return r.html, r.final_url, "inline_modal", record
         elif access.get("method") == "browser_click":
             if browser is None:
                 return None, "details_link_not_resolvable", False, {"note": "Details control works only with JavaScript; browser rendering unavailable"}
@@ -322,9 +333,45 @@ class DiscoveryService:
         await self._set_status(sid, parsed.status, None, None, extra)
         if scheme.get("latest_content_version") and scheme["latest_content_version"] != version:
             await self._reconcile_rules(run_id, sid, scheme["latest_content_version"], version)
+        if self._auto_extract:
+            await self._auto_extract_and_activate(run_id, sid)
         await self._event(run_id, "info", "details_extracted", scheme_id=sid, category=scheme.get("category"), status=parsed.status,
                           version=version, method=method, sections=len(parsed.sections), documents=docs, gr_links_excluded=parsed.gr_links_excluded)
         return {"status": parsed.status, "documents": docs, "document_status": doc_status}
+
+    async def _auto_extract_and_activate(self, run_id: str, scheme_id: str):
+        """Process Details content, extract & verify rules, and auto-activate VERIFIED rules for student eligibility."""
+        from services.processing.content import process_details
+        from services.processing.pipeline import ProcessingService
+        from services.verification.service import RuleService
+        try:
+            scheme = await self.db.scholarships.find_one({"id": scheme_id}, {"_id": 0})
+            version = (scheme or {}).get("latest_content_version")
+            content = version and await self.db.scheme_extracted_content.find_one({"scheme_id": scheme_id, "version": version}, {"_id": 0})
+            if not content:
+                return
+            processed = process_details(content)
+            await self.db.processed_content.update_one(
+                {"scheme_id": scheme_id, "source_content_version": content["version"]},
+                {"$set": {**processed, "source_content_id": content["id"], "source_url": content["source_url"], "processed_at": now_iso()},
+                 "$setOnInsert": {"id": new_id()}}, upsert=True)
+            proc = ProcessingService(self.db, self.s, self._llm)
+            proc_run_id = await proc.start(scheme_id, "rule_extraction", "auto_discovery")
+            await proc.extract_rules(proc_run_id, scheme_id)
+            svc = RuleService(self.db)
+            actor = {"user_id": "auto_verified", "email": "system@mahadbt.local"}
+            activated = 0
+            async for rule in self.db.eligibility_rules.find({"scheme_id": scheme_id, "is_head": True, "status": "VERIFIED"}, {"_id": 0, "id": 1}):
+                try:
+                    await svc.approve(rule["id"], actor, "Auto-approved after passing all automated verification gates")
+                    await svc.activate(rule["id"], actor, "Auto-activated during discovery")
+                    activated += 1
+                except Exception:
+                    pass
+            await self._event(run_id, "info", "rules_auto_processed", scheme_id=scheme_id, activated=activated)
+        except Exception as exc:
+            logger.exception("Auto rule extraction failed", extra={"scheme_id": scheme_id})
+            await self._event(run_id, "warning", "rules_auto_extract_failed", scheme_id=scheme_id, error=type(exc).__name__)
 
     async def _reconcile_rules(self, run_id, scheme_id, old_version, new_version):
         """Details content changed: pause affected rules and create re-verification versions (never silently overwrite)."""

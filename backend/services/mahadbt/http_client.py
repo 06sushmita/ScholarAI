@@ -62,7 +62,8 @@ class PoliteFetcher:
 
     async def __aenter__(self):
         self._client = httpx.AsyncClient(
-            headers={"User-Agent": USER_AGENT, "Accept-Language": "en-IN,en;q=0.9"},
+            headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"},
+            cookies={"GUEST_LANGUAGE_ID": "en_US"},
             timeout=self._s.mahadbt_timeout_seconds, follow_redirects=False, transport=self._transport)
         return self
 

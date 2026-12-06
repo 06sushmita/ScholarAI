@@ -143,7 +143,13 @@ async def rule_facets(request: Request, _: dict = Depends(admin_only)):
             "categories": sorted({s["category"] for s in schemes if s.get("category")}),
             "departments": sorted({s["department"] for s in schemes if s.get("department")}), "schemes": schemes,
             "source_types": ["details_page", "pdf"], "content_versions": versions, "gates": GATE_NAMES,
-            "open_conflicts": await db.rule_conflicts.count_documents({"status": "open"})}
+            "open_conflicts": await db.rule_conflicts.count_documents({"status": "open"}),
+            "unimported_draft_schemes": await _svc(request).count_unimported_draft_schemes()}
+
+
+@router.post("/rules/import-all-drafts")
+async def import_all_drafts(request: Request, admin: dict = Depends(admin_only)):
+    return await _call(_svc(request).import_all_drafts(admin))
 
 
 @router.get("/rules/{rule_id}")

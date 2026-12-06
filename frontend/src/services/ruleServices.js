@@ -8,6 +8,7 @@ export const ruleService = {
   list: (filters) => get("/admin/rules", clean(filters)),
   facets: () => get("/admin/rules/facets"),
   detail: (id) => get(`/admin/rules/${id}`),
+  importAllDrafts: () => post("/admin/rules/import-all-drafts"),
   importDrafts: (schemeId) => post(`/admin/schemes/${schemeId}/rules/import-drafts`),
   verifyScheme: (schemeId) => post(`/admin/schemes/${schemeId}/rules/verify`),
   reconcile: (schemeId) => post(`/admin/schemes/${schemeId}/rules/reconcile-versions`),

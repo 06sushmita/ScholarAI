@@ -16,7 +16,7 @@ export default function AdminDiscoveryPage() {
   const { t } = useI18n();
   const qc = useQueryClient();
   const [maxPages, setMaxPages] = useState("20");
-  const [seedText, setSeedText] = useState("");
+  const [seedText, setSeedText] = useState("https://mahadbt2.maharashtra.gov.in/");
   const [failuresOnly, setFailuresOnly] = useState(false);
 
   const logsQuery = useQuery({

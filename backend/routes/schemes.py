@@ -30,9 +30,12 @@ async def list_schemes(request: Request, q: Optional[str] = Query(None, max_leng
                        department: Optional[str] = Query(None, max_length=200),
                        category: Optional[str] = Query(None, max_length=200),
                        status: Optional[str] = Query(None, pattern="^(" + "|".join(SCHEME_STATUSES) + ")$"),
+                       extracted_only: bool = Query(False),
                        page: int = Query(1, ge=1, le=1000), page_size: int = Query(20, ge=1, le=100)):
     db = get_db(request)
     query = scheme_filter(status, department, q, category)
+    if extracted_only and not status:
+        query["extraction_status"] = {"$in": ["extracted", "partially_extracted"]}
     total = await db.scholarships.count_documents(query)
     items = await db.scholarships.find(query, PUBLIC_FIELDS).sort("name", 1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
     departments = sorted(d for d in await db.scholarships.distinct("department") if d)
