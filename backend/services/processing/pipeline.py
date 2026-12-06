@@ -20,8 +20,14 @@ PROFILE_ATTRIBUTES = ["date_of_birth", "age", "gender", "state", "district", "ta
                       "gap_years", "disability", "disability_percentage", "hostel_resident", "attendance_percentage",
                       "family_condition", "employment_status", "required_document", "renewal", "other"]
 MAX_SOURCE_CHARS = 60_000
-STRICT_WORDS = re.compile(r"\b(below|less than|under|lower than|more than|above|greater than|exceeding)\b|पेक्षा\s+कमी", re.I)
 INCLUSIVE_WORDS = re.compile(r"\b(up ?to|not exceeding|not more than|maximum|at most|at least|minimum|not less than|or less|or more)\b", re.I)
+STRICT_WORDS = re.compile(r"\b(below|less than|under|lower than|more than|above|greater than|exceeding)\b|पेक्षा\s+कमी", re.I)
+UPPER_STRICT = re.compile(r"\b(below|less than|under|lower than)\b|पेक्षा\s+कमी", re.I)
+UPPER_INCL = re.compile(r"\b(up ?to|not exceeding|not more than|maximum|at most|or less)\b", re.I)
+LOWER_STRICT = re.compile(r"\b(more than|above|greater than|exceeding)\b", re.I)
+LOWER_INCL = re.compile(r"\b(at least|minimum|not less than|or more)\b", re.I)
+ANNUAL_WORDS = re.compile(r"\b(annual|annually|yearly|per annum|per year|p\.a\.)|वार्षिक", re.I)
+NUMBER = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|crores?|लाख)?", re.I)
 _busy: set = set()
 
 
@@ -35,14 +41,40 @@ def _norm(text: str) -> str:
 
 def operator_issues(quotation: str, operator: str) -> list:
     q, issues = quotation or "", []
-    strict, inclusive = bool(STRICT_WORDS.search(q)), bool(INCLUSIVE_WORDS.search(q))
+    inclusive = bool(INCLUSIVE_WORDS.search(q))
+    rest = INCLUSIVE_WORDS.sub(" ", q)  # "not exceeding" must not also count as strict "exceeding"
+    strict = bool(STRICT_WORDS.search(rest))
     if operator in ("lte", "gte") and strict and not inclusive:
         issues.append("inclusive_operator_not_supported_by_wording")
     if operator in ("lt", "gt") and inclusive and not strict:
         issues.append("strict_operator_not_supported_by_wording")
+    if operator in ("lt", "gt", "lte", "gte") and strict and inclusive:
+        issues.append("boundary_wording_ambiguous")
+    upper = bool(UPPER_STRICT.search(rest) or UPPER_INCL.search(q))
+    lower = bool(LOWER_STRICT.search(rest) or LOWER_INCL.search(q))
+    if (operator in ("lt", "lte") and lower and not upper) or (operator in ("gt", "gte") and upper and not lower):
+        issues.append("operator_direction_not_supported_by_wording")
     if operator == "unclear":
         issues.append("operator_unclear")
     return issues
+
+
+def quoted_numbers(quotation: str) -> set:
+    out = set()
+    for num, unit in NUMBER.findall(quotation or ""):
+        try:
+            n = float(num.replace(",", ""))
+        except ValueError:
+            continue
+        u = (unit or "").lower()
+        out.add(n * 10_000_000 if u.startswith("crore") else n * 100_000 if u and u[0] in "lल" else n)
+    return out
+
+
+def threshold_issues(quotation: str, operator: str, value) -> list:
+    if operator not in ("lt", "lte", "gt", "gte") or not isinstance(value, (int, float)):
+        return []
+    return [] if any(abs(n - value) < 1e-6 for n in quoted_numbers(quotation)) else ["threshold_not_found_in_quotation"]
 
 
 class ProcessingService:
@@ -234,9 +266,12 @@ class ProcessingService:
             if r.get("student_attribute") not in PROFILE_ATTRIBUTES:
                 issues.append("unknown_student_attribute")
             issues += operator_issues(quote, r.get("operator"))
+            issues += threshold_issues(quote, r.get("operator"), r.get("expected_value"))
+            if not cand.get("quotation_verified"):
+                issues.append("candidate_quotation_unverified")
             if r.get("operator") in ("lt", "lte", "gt", "gte") and not isinstance(r.get("expected_value"), (int, float)):
                 issues.append("non_numeric_threshold")
-            if r.get("student_attribute") == "annual_family_income" and cand.get("value_basis") not in ("annual",):
+            if r.get("student_attribute") == "annual_family_income" and not ANNUAL_WORDS.search(quote):
                 issues.append("income_period_not_confirmed_annual")
             if r.get("mandatory") not in llm_module.MANDATORY or r.get("mandatory") == "unclear":
                 issues.append("mandatory_status_unclear")

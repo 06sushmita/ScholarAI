@@ -11,7 +11,7 @@ import pytest
 import llm as llm_module
 from llm import LLMService
 from services.processing.content import extract_pdf, process_details
-from services.processing.pipeline import ProcessingService, operator_issues
+from services.processing.pipeline import ProcessingService, operator_issues, threshold_issues
 from tests.phase1_helpers import BASE, FakePortal, auth, no_sleep, portal_factory
 
 ADMIN, STUDENT = "user_admin_test", "user_student_a"
@@ -86,6 +86,20 @@ class TestOperatorWording:
     @pytest.mark.parametrize("quote,op", [("income below Rs. 2 lakh", "lt"), ("income up to Rs. 2.5 lakh", "lte"), ("at least 50% marks", "gte")])
     def test_ok(self, quote, op):
         assert operator_issues(quote, op) == []
+
+    @pytest.mark.parametrize("quote,op,issue", [("income not exceeding Rs. 2 lakh", "lt", "strict_operator_not_supported_by_wording"),
+                                                ("income below Rs. 2 lakh", "gt", "operator_direction_not_supported_by_wording"),
+                                                ("not less than 60% marks", "lte", "operator_direction_not_supported_by_wording")])
+    def test_review_findings(self, quote, op, issue):
+        assert issue in operator_issues(quote, op)
+
+    def test_not_exceeding_inclusive_ok(self):
+        assert operator_issues("income not exceeding Rs. 2,50,000", "lte") == []
+
+    @pytest.mark.parametrize("quote,value,ok", [("below Rs. 2,00,000", 200000, True), ("below Rs. 2.5 lakh", 250000, True),
+                                                ("below Rs. 2,00,000", 250000, False), ("at least 60% marks", 60, True)])
+    def test_threshold_matches_quote(self, quote, value, ok):
+        assert (threshold_issues(quote, "lt", value) == []) is ok
 
 
 PASS1 = {"conditions": [
