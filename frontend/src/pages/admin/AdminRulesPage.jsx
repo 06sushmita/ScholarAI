@@ -107,7 +107,7 @@ const RulesTab = ({ facets }) => {
                 <tr key={r.id} className="border-t align-top hover:bg-slate-50" data-testid={`rule-row-${r.id}`}>
                   <td className="p-3"><Link to={`/admin/rules/${r.id}`} className="font-medium text-primary hover:underline" data-testid={`rule-open-${r.id}`}>{r.rule_name || "Untitled rule"}</Link></td>
                   <td className="p-3 text-xs"><p className="font-medium">{r.scheme_snapshot?.name}</p><p className="text-muted-foreground">{r.scheme_snapshot?.category}</p>
-                    </td>
+                    {r.data_provenance === "sample" && <span className="mt-1 inline-block"><ProvenanceBadge kind="sample" /></span>}</td>
                   <td className="p-3"><ConditionText c={r.condition} /></td>
                   <td className="p-3 text-xs">{r.evidence?.source_type === "pdf" ? `PDF p.${r.evidence.page_number ?? "?"}` : `Details v${r.evidence?.source_content_version ?? "?"}`}</td>
                   <td className="tnum p-3 text-xs">v{r.version}</td>

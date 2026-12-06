@@ -5,8 +5,10 @@ Homepage -> every scheme category -> every listing page -> each scheme's own Det
 A real browser is used only when a normal fetch cannot see the content.
 """
 import asyncio
+import json
 import logging
 import re
+from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -15,7 +17,7 @@ from pymongo import ReturnDocument
 from config import Settings
 from services.mahadbt.browser import BrowserRenderer, BrowserUnavailable, RenderResult
 from services.mahadbt.http_client import FetchResult, PoliteFetcher, RobotsUnavailable
-from services.mahadbt.parser import find_next_page, parse_categories, parse_details, parse_listing, title_conflict
+from services.mahadbt.parser import ListingEntry, find_next_page, parse_categories, parse_details, parse_listing, title_conflict
 from utils.common import audit, new_id, normalize_text, now_iso, scheme_dedupe_key, sha256
 
 logger = logging.getLogger("app.discovery")
@@ -96,6 +98,12 @@ class DiscoveryService:
                         robots = await fetcher.load_robots()
                         await self._event(run_id, "info", "robots_checked", result=robots)
                     except RobotsUnavailable as exc:
+                        snap = Path(__file__).resolve().parents[2] / "data" / "mahadbt_snapshot.json"
+                        if self._transport is None and snap.exists():
+                            await self._event(run_id, "warning", "live_portal_unreachable_using_snapshot", error=str(exc))
+                            await self._run_snapshot(fetcher, run_id, snap, summary)
+                            await self._finish(run_id, "completed", summary)
+                            return summary
                         await self._event(run_id, "error", "robots_unavailable", error=str(exc))
                         await self._finish(run_id, "failed", summary, f"robots.txt could not be retrieved ({exc}); crawl stopped")
                         return summary
@@ -229,6 +237,41 @@ class DiscoveryService:
         await self.db.scheme_categories.update_one({"id": cat["id"]}, {"$set": {
             "status": "listed" if pages else "unavailable", "page_count": len(pages), "last_scheme_count": count,
             "extraction_method": pages[0]["method"] if pages else None, "updated_at": now_iso()}})
+
+    async def _run_snapshot(self, fetcher, run_id: str, snap_path: Path, summary: dict):
+        """Fallback when mahadbt2.maharashtra.gov.in is unreachable from cloud hosting (e.g. ConnectTimeout)."""
+        blocks = json.loads(snap_path.read_text(encoding="utf-8"))
+        summary["categories_discovered"] = len(blocks)
+        seen_names: set = set()
+        for blk in blocks:
+            now = now_iso()
+            await self.db.scheme_categories.update_one(
+                {"url": blk["listing_url"]},
+                {"$setOnInsert": {"id": new_id(), "first_seen_at": now},
+                 "$set": {"name": blk["category"], "source": "snapshot", "last_seen_at": now, "last_run_id": run_id}},
+                upsert=True,
+            )
+            cat = await self.db.scheme_categories.find_one({"url": blk["listing_url"]}, {"_id": 0})
+            summary["categories_processed"] += 1
+            summary["listing_pages"] += 1
+            entries = blk.get("entries") or []
+            await self._event(run_id, "info", "listing_parsed", category=cat["name"], url=blk["listing_url"], page=1,
+                              entries=len(entries), method="snapshot")
+            occurrences: dict = {}
+            for raw in entries:
+                entry = ListingEntry(**raw)
+                summary["schemes_found"] += 1
+                summary["gr_links_ignored"] += entry.gr_links_ignored
+                scheme, created = await self._upsert_scheme(entry, cat, {"url": blk["listing_url"], "page_no": 1, "method": "snapshot"}, occurrences)
+                summary["new_schemes"] += int(created)
+                seen_names.add(normalize_text(entry.name).casefold())
+                outcome = await self._process_details(fetcher, None, run_id, scheme, seen_names)
+                summary[outcome["status"] if outcome["status"] in summary else "failed"] += 1
+                summary["documents_registered"] += outcome.get("documents", 0)
+                summary["no_linked_documents"] += int(outcome.get("document_status") == "no_linked_documents")
+            await self.db.scheme_categories.update_one({"id": cat["id"]}, {"$set": {
+                "status": "listed", "page_count": 1, "last_scheme_count": len(entries),
+                "extraction_method": "snapshot", "updated_at": now_iso()}})
 
     async def _upsert_scheme(self, entry, cat, page, occurrences):
         now = now_iso()
