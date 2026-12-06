@@ -35,3 +35,8 @@ export const eligibilityService = {
   evaluation: (id) => get(`/admin/eligibility/evaluations/${id}`),
   reproduce: (id) => post(`/admin/eligibility/evaluations/${id}/reproduce`),
 };
+
+export const userEligibilityService = {
+  attributes: () => get("/eligibility/attributes"),
+  check: (body) => post("/eligibility/check", body),
+};

@@ -12,8 +12,10 @@ PUBLIC_FIELDS = {"_id": 0, "dedupe_key": 0}
 SOURCE_FIELDS = {"_id": 0, "raw_html": 0}
 
 
-def scheme_filter(status: Optional[str], department: Optional[str], q: Optional[str]) -> dict:
+def scheme_filter(status: Optional[str], department: Optional[str], q: Optional[str], category: Optional[str] = None) -> dict:
     query = {}
+    if category:
+        query["category"] = category
     if status:
         query["extraction_status"] = status
     if department:
@@ -26,14 +28,16 @@ def scheme_filter(status: Optional[str], department: Optional[str], q: Optional[
 @router.get("")
 async def list_schemes(request: Request, q: Optional[str] = Query(None, max_length=100),
                        department: Optional[str] = Query(None, max_length=200),
+                       category: Optional[str] = Query(None, max_length=200),
                        status: Optional[str] = Query(None, pattern="^(" + "|".join(SCHEME_STATUSES) + ")$"),
                        page: int = Query(1, ge=1, le=1000), page_size: int = Query(20, ge=1, le=100)):
     db = get_db(request)
-    query = scheme_filter(status, department, q)
+    query = scheme_filter(status, department, q, category)
     total = await db.scholarships.count_documents(query)
     items = await db.scholarships.find(query, PUBLIC_FIELDS).sort("name", 1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
     departments = sorted(d for d in await db.scholarships.distinct("department") if d)
-    return {"items": items, "total": total, "page": page, "page_size": page_size, "departments": departments}
+    categories = sorted(c for c in await db.scholarships.distinct("category") if c)
+    return {"items": items, "total": total, "page": page, "page_size": page_size, "departments": departments, "categories": categories}
 
 
 @router.get("/{scheme_id}")

@@ -12,13 +12,13 @@ import { eligibilityService, ruleService } from "@/services/ruleServices";
 import { normalizeError } from "@/services/apiClient";
 import { formatDateTime } from "@/utils/format";
 
-const GROUPS_FOR = { school_student: ["common", "student"], college_student: ["common", "student"], farmer: ["common", "farmer"],
+export const GROUPS_FOR = { school_student: ["common", "student"], college_student: ["common", "student"], farmer: ["common", "farmer"],
   pensioner: ["common", "pensioner"], divyang: ["common", "divyang"], woman: ["common", "welfare"], labour_worker: ["common", "welfare"] };
-const GROUP_LABEL = { common: "General", student: "Education", farmer: "Farming", pensioner: "Pension / special assistance", divyang: "Disability", welfare: "Women, labour & welfare" };
+export const GROUP_LABEL = { common: "General", student: "Education", farmer: "Farming", pensioner: "Pension / special assistance", divyang: "Disability", welfare: "Women, labour & welfare" };
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); // India date, YYYY-MM-DD
 const cls = "h-9 rounded-md border bg-white px-2 text-sm";
 
-const AttrInput = ({ a, value, onChange }) => {
+export const AttrInput = ({ a, value, onChange }) => {
   const id = `attr-${a.name}`;
   if (a.type === "bool") return <select className={cls} value={value === true ? "true" : value === false ? "false" : ""} onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value === "true")} data-testid={id}><option value="">Unknown</option><option value="true">Yes</option><option value="false">No</option></select>;
   if (a.type === "enum") return <select className={cls} value={value ?? ""} onChange={(e) => onChange(e.target.value || undefined)} data-testid={id}><option value="">Unknown</option>{a.values.map((v) => <option key={v} value={v}>{v.replace(/_/g, " ")}</option>)}</select>;
@@ -62,13 +62,28 @@ const ProfileBuilder = ({ registry, onSaved }) => {
   );
 };
 
-const ResultCard = ({ r }) => (
+const SUMMARY = [["TRUE", "Conditions satisfied", "text-green-800"], ["FALSE", "Conditions not satisfied", "text-red-800"], ["UNKNOWN", "Missing information", "text-amber-800"]];
+const ConditionSummary = ({ r }) => (
+  <div className="mt-3 grid gap-3 sm:grid-cols-3" data-testid={`result-summary-${r.scheme_id}`}>
+    {SUMMARY.map(([k, title, color]) => {
+      const items = r.conditions.filter((c) => c.result === k);
+      return (
+        <div key={k} className="rounded-md bg-slate-50 p-3" data-testid={`result-${k.toLowerCase()}-${r.scheme_id}`}>
+          <p className={`text-xs font-semibold ${color}`}>{title} ({items.length})</p>
+          <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">{items.length ? items.map((c) => <li key={c.rule_id}>{c.condition_text}</li>) : <li>None</li>}</ul>
+        </div>);
+    })}
+  </div>
+);
+
+export const ResultCard = ({ r }) => (
   <div className="rounded-lg border bg-white p-4" data-testid={`result-${r.scheme_id}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><p className="text-sm font-semibold">{r.scheme_name}</p><p className="text-xs text-muted-foreground">{r.category} · {r.department}</p></div>
       <div className="flex items-center gap-2">{r.data_provenance === "sample" && <ProvenanceBadge kind="sample" />}<RuleStatus status={r.status} testId={`result-status-${r.scheme_id}`} /></div>
     </div>
     <p className="mt-2 text-sm" data-testid={`result-explanation-${r.scheme_id}`}>{r.explanation}</p>
+    <ConditionSummary r={r} />
     {r.components && <p className="mt-1 text-xs text-muted-foreground" data-testid={`result-components-${r.scheme_id}`}>Components: {Object.entries(r.components).map(([k, v]) => `${k} — ${v.replace(/_/g, " ").toLowerCase()}`).join(" · ")}</p>}
     {r.conditions.length > 0 && (
       <details className="mt-2">

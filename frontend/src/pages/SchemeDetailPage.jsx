@@ -8,6 +8,7 @@ import { ExtractionBadge } from "@/components/common/ExtractionBadge";
 import { schemeService } from "@/services/dataServices";
 import { normalizeError } from "@/services/apiClient";
 import { formatDateTime, humanizeStatus } from "@/utils/format";
+import { EligibilityCheck } from "@/components/eligibility/EligibilityCheck";
 
 const Sources = ({ id }) => {
   const q = useQuery({ queryKey: ["scheme-sources", id], queryFn: () => schemeService.sources(id) });
@@ -35,7 +36,7 @@ export default function SchemeDetailPage() {
   return (
     <div data-testid="scheme-detail-page" className="space-y-6">
       <Link to="/schemes" className="text-sm text-primary hover:underline" data-testid="scheme-back-link">← All schemes</Link>
-      <PageHeader title={scheme.name} description={scheme.department || "Department not shown on listing"} actions={<ExtractionBadge status={scheme.extraction_status} testId="scheme-status" />} />
+      <PageHeader title={scheme.name} description={[scheme.category, scheme.department || "Department not shown on listing"].filter(Boolean).join(" · ")} actions={<ExtractionBadge status={scheme.extraction_status} testId="scheme-status" />} />
       <section className="rounded-lg border bg-white p-5 text-sm">
         <h2 className="text-base font-semibold">Source</h2>
         {scheme.details_url ? (
@@ -46,6 +47,7 @@ export default function SchemeDetailPage() {
         {content && <p className="mt-2 text-xs text-muted-foreground">Content version {content.version}, extracted {formatDateTime(content.extracted_at)}</p>}
         {scheme.failure_reason && <p className="mt-2 text-red-800" data-testid="scheme-failure-reason">Last attempt failed: {scheme.failure_reason}</p>}
       </section>
+      <EligibilityCheck schemeId={schemeId} />
       <section className="rounded-lg border bg-white p-5" data-testid="scheme-content">
         <h2 className="text-base font-semibold">Details page content (original text)</h2>
         {!content && <p className="mt-2 text-sm text-muted-foreground">No content has been extracted from the Details page yet.</p>}
