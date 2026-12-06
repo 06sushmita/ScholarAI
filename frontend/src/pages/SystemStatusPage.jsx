@@ -20,7 +20,7 @@ const Item = ({ label, value, testId }) => (
 const LlmCard = () => {
   const [live, setLive] = useState(false);
   const query = useServiceHealth("llm", { live });
-  const check = query.data?.data?.live_check;
+  const check = query.isError ? undefined : query.data?.data?.live_check;
   return (
     <ServiceHealthCard
       title="AI extraction service"
@@ -49,7 +49,7 @@ export default function SystemStatusPage() {
   const qc = useQueryClient();
   const api = useServiceHealth("api");
   const db = useServiceHealth("database");
-  const states = [api, db].map((q) => q.data?.data?.status);
+  const states = [api, db].map((q) => (q.isError ? "error" : q.data?.data?.status));
   const fetching = api.isFetching || db.isFetching;
   const allGood = !fetching && states.every(isHealthy);
   return (
@@ -58,7 +58,7 @@ export default function SystemStatusPage() {
         title="System status"
         description="Live checks of the backend API, the database and the AI extraction service. No secrets are ever shown here."
         actions={
-          <Button onClick={() => qc.invalidateQueries({ queryKey: ["health"] })} disabled={fetching} className="h-10" data-testid={STATUS.runDiagnosticsButton}>
+          <Button onClick={() => qc.invalidateQueries({ queryKey: ["health"], predicate: (q) => q.queryKey[2] !== true })} disabled={fetching} className="h-10" data-testid={STATUS.runDiagnosticsButton}>
             <RefreshCw className={`mr-2 h-4 w-4 ${fetching ? "animate-spin" : ""}`} aria-hidden="true" />Run diagnostics
           </Button>
         }

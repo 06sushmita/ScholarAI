@@ -3,10 +3,10 @@ import { apiClient, normalizeError } from "@/services/apiClient";
 const HEALTHY = ["ok", "connected", "configured", "operational"];
 
 // Health endpoints return a status body even on 503, so a 503 is a reported state, not a transport failure.
-const probe = async (path, params) => {
+const probe = async (path, params, config) => {
   const start = performance.now();
   try {
-    const res = await apiClient.get(path, { params });
+    const res = await apiClient.get(path, { params, ...config });
     return { reachable: true, httpStatus: res.status, data: res.data, roundTripMs: performance.now() - start };
   } catch (err) {
     const n = normalizeError(err);
@@ -22,5 +22,5 @@ export const isHealthy = (status) => HEALTHY.includes(status);
 export const healthService = {
   api: () => probe("/health"),
   database: () => probe("/health/database"),
-  llm: (live = false) => probe("/health/llm", live ? { live: true } : undefined),
+  llm: (live = false) => probe("/health/llm", live ? { live: true } : undefined, live ? { timeout: 90000 } : undefined),
 };

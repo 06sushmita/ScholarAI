@@ -4,7 +4,7 @@ import { NAV } from "@/constants/testIds";
 
 export const ApiIndicator = () => {
   const { data, isLoading, isError } = useServiceHealth("api");
-  const ok = data?.data?.status === "ok";
+  const ok = !isError && data?.data?.status === "ok";
   const label = isLoading ? "Connecting…" : ok ? "API online" : "API offline";
   const dot = isLoading ? "bg-slate-400" : ok ? "bg-green-600" : "bg-red-600";
   return (

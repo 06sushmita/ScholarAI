@@ -1,16 +1,26 @@
 # Maharashtra Scholarship Eligibility Assistant — PRD
 
 ## Original problem statement
-New project built strictly phase-by-phase (Phase 0–8), one phase at a time, with full testing, regression and a completion report after each phase, and explicit user approval before the next phase.
-Phases: 0 Init/Env; 1 DB, Auth, Student Profiles; 2 MahaDBT 2.0 Scheme Discovery via "Details" pages (NEVER GRs, no GR fallback, record failures honestly, keep Details URL); 3 Details content + PDF text extraction (PyMuPDF, no OCR); 4 LLM rule extraction (backend/llm.py only, Universal Key via emergentintegrations); 5 Seven verification gates, validation, admin approval; 6 Deterministic eligibility engine; 7 Student/Admin dashboards; 8 System testing & deployment readiness.
-Rules: no vector DBs, no OCR, no fabricated data, LLM never decides eligibility, admin approval before rules go active, source evidence + rule version history, respect site restrictions, protect student data.
+New project built strictly phase by phase (Phase 0–8), one phase at a time. Each phase gets full testing (unit, integration, API, frontend, security, regression), a completion report, and explicit user approval before the next phase starts.
+Phases: 0 Init/Env; 1 DB, Auth, Student Profiles; 2 MahaDBT 2.0 scheme discovery via each scheme's "Details" page (NEVER GRs, no GR fallback, record failures honestly, keep the Details URL); 3 Details content + PDF text extraction (PyMuPDF, no OCR); 4 LLM rule extraction (backend/llm.py only, Universal Key via emergentintegrations); 5 Seven verification gates, validation, admin approval; 6 Deterministic eligibility engine; 7 Student/Admin dashboards; 8 System testing & deployment readiness.
+Rules: no vector DBs, no OCR, no fabricated data, the LLM never decides eligibility, admin approval before rules go active, source evidence + rule version history, respect site restrictions, protect student data, label Live / Manually verified / Sample data.
 
 ## User choices
-- Sign-in: Emergent-managed Google Sign-In + Email/Password (via Emergent-managed auth, replaces custom JWT)
+- Sign-in (Phase 1): Emergent-managed Google Sign-In + Email/Password (Emergent-managed auth instead of custom JWT)
 - Admin emails: mishrasushmita06@gmail.com, siddhichavan52@gmail.com
 
-## Status
-- 2026-12-06: Requirements acknowledged. No implementation yet. Waiting for Phase 0 prompt.
+## Architecture
+- Backend /app/backend: server.py → main.create_app (lifespan, CORS, request-id + JSON logging, error handlers); config.py (validated Settings); database.py (Database class, INDEXES registry); llm.py (sole LLM module, claude-sonnet-5-5 by default, timeouts, JSON validation, single-flight 5-min cached live check); routes/health.py; schemas/; models/base.py; services/mahadbt_recon.py; utils/{errors,logging,source_policy}.py; tests/ (80 pytest).
+- Frontend /app/frontend/src (CRA): pages Landing, SystemStatus, SourcePolicy, NotFound; MainLayout; components layout/states/common/landing/status; services apiClient/healthService; hooks useServiceHealth.
+- Docs: README.md, docs/MAHADBT_RECON.md, test-reports/phase0/.
+
+## Implemented
+- 2026-12-06: Requirements acknowledged.
+- 2026-12-06: Phase 0 complete. Health endpoints, config validation, DB/LLM modules, logging, errors, landing/status/policy UI, recon probe + docs. Backend pytest 80/80 passed. The testing agent reported 13 findings; 4 fixed (concurrent live LLM calls, stale healthy display, diagnostics re-triggering live checks, frontend timeout for live checks).
+
+## Recon key finding
+mahadbt2.maharashtra.gov.in is unreachable from this environment (ConnectTimeout). Secondary sources say the Details button may be behind login. Must be resolved before Phase 2.
 
 ## Backlog
-- P0: Phase 0 → Phase 8 in order, each on user approval.
+- Phase 0 open review items: recon probe should stop on robots failure/429 and record redirects; README per-app .env steps; summary should include AI status; failed live checks cached 5 min; no frontend unit test files; CORS headers on unhandled 500s; LLM live endpoint has no rate limit.
+- P0: Phase 1 on approval → Phase 8.

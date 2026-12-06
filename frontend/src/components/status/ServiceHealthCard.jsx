@@ -7,7 +7,8 @@ import { ErrorState } from "@/components/states/ErrorState";
 const toneFor = (status) => (isHealthy(status) ? "good" : status === "not_configured" ? "warn" : "bad");
 
 export const ServiceHealthCard = ({ title, endpoint, query, testId, details, children }) => {
-  const { data, isFetching, isError, error, refetch } = query;
+  const { data: rawData, isFetching, isError, error, refetch } = query;
+  const data = isError ? undefined : rawData;
   const status = data?.data?.status;
   return (
     <section data-testid={testId} aria-busy={isFetching} className="flex flex-col rounded-lg border bg-white p-5">

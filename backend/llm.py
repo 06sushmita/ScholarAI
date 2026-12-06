@@ -57,6 +57,7 @@ class LLMService:
     def __init__(self, settings: Settings):
         self._settings = settings
         self._live_cache: Optional[tuple[float, dict]] = None
+        self._live_lock = asyncio.Lock()
 
     @property
     def configured(self) -> bool:
@@ -97,10 +98,14 @@ class LLMService:
         return parse_json_response(await self.complete(system_message, prompt), required_keys)
 
     async def live_check(self, force: bool = False) -> dict:
-        """Minimal real call, cached to avoid unnecessary LLM usage."""
-        now = time.monotonic()
-        if not force and self._live_cache and now - self._live_cache[0] < LIVE_CHECK_CACHE_SECONDS:
-            return {**self._live_cache[1], "cached": True}
+        """Minimal real call, cached and single-flight to avoid unnecessary LLM usage."""
+        async with self._live_lock:
+            now = time.monotonic()
+            if not force and self._live_cache and now - self._live_cache[0] < LIVE_CHECK_CACHE_SECONDS:
+                return {**self._live_cache[1], "cached": True}
+            return await self._run_live_check(now)
+
+    async def _run_live_check(self, now: float) -> dict:
         start = time.perf_counter()
         try:
             data = await self.extract_json(

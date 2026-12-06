@@ -61,6 +61,20 @@ class TestLlmServiceConfig:
             second = asyncio.run(svc.live_check())
         assert first["ok"] and not first["cached"] and second["cached"] and mock.await_count == 1
 
+    def test_live_check_single_flight(self, make_settings):
+        svc = LLMService(make_settings())
+
+        async def slow(*_):
+            await asyncio.sleep(0.1)
+            return '{"status": "ok"}'
+        mock = AsyncMock(side_effect=slow)
+
+        async def run():
+            return await asyncio.gather(*[svc.live_check() for _ in range(5)])
+        with patch("llm.LlmChat.send_message", new=mock):
+            results = asyncio.run(run())
+        assert mock.await_count == 1 and sum(not r["cached"] for r in results) == 1
+
     def test_live_check_invalid_reply(self, make_settings):
         svc = LLMService(make_settings())
         with patch("llm.LlmChat.send_message", new=AsyncMock(return_value="hello")):
