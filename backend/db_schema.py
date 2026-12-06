@@ -55,7 +55,16 @@ COLLECTIONS = {
             "created_at": S, "updated_at": S,
         }),
         "indexes": [_ix("id", unique=True), _ix("dedupe_key", unique=True), _ix("extraction_status"),
-                    _ix("department"), _ix("-updated_at"), _ix("review_status")],
+                    _ix("department"), _ix("-updated_at"), _ix("review_status"), _ix("category", "extraction_status"),
+                    _ix("document_status")],
+    },
+    "scheme_categories": {
+        "validator": _schema(["id", "name", "url", "source", "first_seen_at"], {
+            "id": S, "name": S, "url": S, "source": {"enum": ["homepage", "configured"]},
+            "status": {"enum": ["listed", "unavailable", None]}, "page_count": INT_NULL, "last_scheme_count": INT_NULL,
+            "extraction_method": S_NULL, "first_seen_at": S, "last_seen_at": S_NULL, "last_run_id": S_NULL,
+        }),
+        "indexes": [_ix("id", unique=True), _ix("url", unique=True), _ix("name")],
     },
     "scholarship_rules": {
         "validator": _schema(["id", "scheme_id", "version", "status", "created_at"], {
@@ -67,7 +76,7 @@ COLLECTIONS = {
     },
     "scheme_source_records": {
         "validator": _schema(["id", "source_type", "url", "status", "retrieved_at"], {
-            "id": S, "scheme_id": S_NULL, "run_id": S_NULL, "source_type": {"enum": ["listing_page", "details_page"]},
+            "id": S, "scheme_id": S_NULL, "run_id": S_NULL, "source_type": {"enum": ["homepage", "listing_page", "details_page"]},
             "url": S, "final_url": S_NULL, "http_status": INT_NULL, "content_type": S_NULL,
             "status": {"enum": ["success", "failed", "login_required", "blocked_by_policy"]},
             "error": S_NULL, "attempts": INT_NULL, "content_hash": S_NULL, "raw_html": S_NULL,
@@ -98,7 +107,7 @@ COLLECTIONS = {
             "retrieval_status": {"enum": ["registered", "downloaded", "failed", "inaccessible"]},
             "downloaded_at": S_NULL, "discovered_at": S, "last_seen_at": S_NULL,
         }),
-        "indexes": [_ix("id", unique=True), _ix("scheme_id", "url", unique=True)],
+        "indexes": [_ix("id", unique=True), _ix("scheme_id", "url", unique=True), _ix("scheme_id", "linked")],
     },
     "eligibility_results": {
         "validator": _schema(["id", "user_id", "scheme_id", "rule_version", "result", "evaluated_at"], {

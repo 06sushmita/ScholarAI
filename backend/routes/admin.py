@@ -35,11 +35,14 @@ class ReviewIn(BaseModel):
 async def admin_schemes(request: Request, _: dict = Depends(admin_only), q: Optional[str] = Query(None, max_length=100),
                         status: Optional[str] = Query(None, pattern="^(" + "|".join(SCHEME_STATUSES) + ")$"),
                         review_status: Optional[str] = Query(None, pattern="^(none|pending_review|reviewed)$"),
+                        category: Optional[str] = Query(None, max_length=200),
                         page: int = Query(1, ge=1, le=1000), page_size: int = Query(50, ge=1, le=200)):
     db = get_db(request)
     query = scheme_filter(status, None, q)
     if review_status:
         query["review_status"] = review_status
+    if category:
+        query["category"] = category
     total = await db.scholarships.count_documents(query)
     items = await db.scholarships.find(query, {"_id": 0}).sort("updated_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
     return {"items": items, "total": total, "page": page, "page_size": page_size}
@@ -62,6 +65,44 @@ async def extraction_status(request: Request, _: dict = Depends(admin_only)):
             "pending_review": await db.scholarships.count_documents({"review_status": "pending_review"}),
             "documents_registered": await db.documents.count_documents({}),
             "latest_run": latest, "portal": request.app.state.settings.mahadbt_base_url}
+
+
+@router.get("/extraction-dashboard")
+async def extraction_dashboard(request: Request, _: dict = Depends(admin_only)):
+    """Progress per discovered category and overall."""
+    db = get_db(request)
+    is_ = lambda cond: {"$sum": {"$cond": [cond, 1, 0]}}  # noqa: E731
+    rows = {r["_id"]: r async for r in db.scholarships.aggregate([{"$group": {
+        "_id": "$category", "total": {"$sum": 1},
+        "extracted": is_({"$eq": ["$extraction_status", "extracted"]}),
+        "partially_extracted": is_({"$eq": ["$extraction_status", "partially_extracted"]}),
+        "failed": is_({"$in": ["$extraction_status", ["failed", "inaccessible"]]}),
+        "awaiting_retry": is_({"$and": [{"$in": ["$extraction_status", ["failed", "inaccessible"]]}, {"$eq": ["$retryable", True]}]}),
+        "awaiting_review": is_({"$eq": ["$review_status", "pending_review"]}),
+        "no_linked_documents": is_({"$eq": ["$document_status", "no_linked_documents"]}),
+        "not_yet_extracted": is_({"$in": ["$extraction_status", ["discovered", "details_accessed"]]}),
+    }}])}
+    keys = ["total", "extracted", "partially_extracted", "failed", "awaiting_retry", "awaiting_review", "no_linked_documents", "not_yet_extracted"]
+    categories = await db.scheme_categories.find({}, {"_id": 0}).sort("name", 1).to_list(500)
+    items = [{**c, "counts": {k: rows.get(c["name"], {}).get(k, 0) for k in keys}} for c in categories]
+    for name in set(rows) - {c["name"] for c in categories}:
+        items.append({"id": None, "name": name or "Uncategorised", "url": None, "source": None, "counts": {k: rows[name].get(k, 0) for k in keys}})
+    totals = {k: sum(r.get(k, 0) for r in rows.values()) for k in keys}
+    latest = await db.discovery_logs.find_one({}, {"_id": 0, "events": 0}, sort=[("started_at", -1)])
+    return {"totals": {"categories": len(categories), **totals}, "categories": items, "latest_run": latest,
+            "portal": request.app.state.settings.mahadbt_base_url}
+
+
+@router.post("/discovery/retry-failed", status_code=202)
+async def retry_failed(request: Request, admin: dict = Depends(admin_only)):
+    svc = _service(request)
+    try:
+        run_id = await svc.start_run("retry_failed", admin["user_id"])
+    except DiscoveryBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    await audit(get_db(request), admin["user_id"], "discovery.retry_failed_started", "discovery_run", run_id)
+    _spawn(svc.retry_failed(run_id))
+    return {"run_id": run_id, "status": "running"}
 
 
 @router.post("/discovery/run", status_code=202)

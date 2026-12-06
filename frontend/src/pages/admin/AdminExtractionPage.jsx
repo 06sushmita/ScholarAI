@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Play } from "lucide-react";
+import { Play, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/common/PageHeader";
 import { LoadingState } from "@/components/states/LoadingState";
@@ -9,17 +9,9 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { adminService } from "@/services/dataServices";
 import { normalizeError } from "@/services/apiClient";
 import { formatDateTime, humanizeStatus } from "@/utils/format";
+import { CategoryTable, DashboardTotals } from "@/components/admin/ExtractionDashboard";
 
 const RUN_TONE = { completed: "good", completed_with_errors: "warn", failed: "bad", running: "neutral" };
-
-const Counts = ({ data }) => (
-  <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-slate-200 sm:grid-cols-4 lg:grid-cols-8" data-testid="extraction-counts">
-    {[["Total", data.total_schemes], ...Object.entries(data.by_status).map(([k, v]) => [humanizeStatus(k), v]), ["Needs review", data.pending_review], ["Documents", data.documents_registered]]
-      .slice(0, 8).map(([k, v]) => (
-        <div key={k} className="bg-white p-3"><dt className="text-xs text-muted-foreground">{k}</dt><dd className="tnum text-xl font-semibold">{v}</dd></div>
-      ))}
-  </dl>
-);
 
 const RunLog = ({ run }) => (
   <li className="p-4" data-testid={`discovery-run-${run.id}`}>
@@ -41,22 +33,30 @@ const RunLog = ({ run }) => (
 
 export default function AdminExtractionPage() {
   const qc = useQueryClient();
-  const status = useQuery({ queryKey: ["admin", "status"], queryFn: adminService.status, refetchInterval: 5000 });
+  const status = useQuery({ queryKey: ["admin", "dashboard"], queryFn: adminService.dashboard, refetchInterval: 5000 });
   const logs = useQuery({ queryKey: ["admin", "logs"], queryFn: adminService.logs, refetchInterval: 5000 });
   const running = status.data?.latest_run?.status === "running";
-  const run = useMutation({
-    mutationFn: adminService.runDiscovery,
-    onSuccess: () => { toast.success("Discovery run started"); qc.invalidateQueries({ queryKey: ["admin"] }); },
-    onError: (e) => toast.error(normalizeError(e).message),
-  });
+  const onError = (e) => toast.error(normalizeError(e).message);
+  const done = (msg) => () => { toast.success(msg); qc.invalidateQueries({ queryKey: ["admin"] }); };
+  const run = useMutation({ mutationFn: adminService.runDiscovery, onSuccess: done("Discovery run started"), onError });
+  const retry = useMutation({ mutationFn: adminService.retryFailed, onSuccess: done("Retry of failed schemes started"), onError });
   return (
     <div data-testid="admin-extraction-page" className="space-y-6">
-      <PageHeader title="Extraction status" description={`Discovery of schemes and their Details pages on ${status.data?.portal || "MahaDBT 2.0"}. GR documents are never used.`}
-        actions={<Button className="h-10" onClick={() => run.mutate()} disabled={run.isPending || running} data-testid="admin-run-discovery-button">
-          <Play className="mr-2 h-4 w-4" aria-hidden="true" />{running ? "Run in progress…" : "Run discovery"}</Button>} />
+      <PageHeader title="Extraction status" description={`Every scheme category on ${status.data?.portal || "MahaDBT 2.0"}, each scheme's own Details page. GR documents are never used.`}
+        actions={<div className="flex flex-wrap gap-2">
+          <Button variant="outline" className="h-10" onClick={() => retry.mutate()} disabled={retry.isPending || running || !status.data?.totals?.awaiting_retry} data-testid="admin-retry-failed-button">
+            <RotateCw className="mr-2 h-4 w-4" aria-hidden="true" />Retry failed</Button>
+          <Button className="h-10" onClick={() => run.mutate()} disabled={run.isPending || running} data-testid="admin-run-discovery-button">
+            <Play className="mr-2 h-4 w-4" aria-hidden="true" />{running ? "Run in progress…" : "Run discovery"}</Button></div>} />
       {status.isLoading && <LoadingState />}
       {status.isError && <ErrorState title="Could not load status" message={normalizeError(status.error).message} onRetry={status.refetch} />}
-      {status.data && <Counts data={status.data} />}
+      {status.data && <DashboardTotals totals={status.data.totals} />}
+      {status.data && (
+        <section className="rounded-lg border bg-white">
+          <h2 className="border-b p-4 text-base font-semibold">Progress by category</h2>
+          <CategoryTable categories={status.data.categories} />
+        </section>
+      )}
       <section className="rounded-lg border bg-white">
         <h2 className="border-b p-4 text-base font-semibold">Discovery logs</h2>
         {logs.isLoading && <div className="p-4"><LoadingState /></div>}

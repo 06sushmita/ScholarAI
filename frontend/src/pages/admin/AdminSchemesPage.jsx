@@ -22,7 +22,7 @@ const Row = ({ s }) => {
   return (
     <tr className="border-t align-top" data-testid={`admin-scheme-row-${s.id}`}>
       <td className="p-3"><Link to={`/schemes/${s.id}`} className="font-medium text-primary hover:underline">{s.name}</Link>
-        <p className="text-xs text-muted-foreground">{s.department || "—"}</p></td>
+        <p className="text-xs text-muted-foreground">{s.category || "No category"} · {s.department || "—"}{s.document_status === "no_linked_documents" ? " · no linked documents" : ""}{s.extraction_method === "browser" ? " · browser rendered" : ""}</p></td>
       <td className="p-3"><ExtractionBadge status={s.extraction_status} /></td>
       <td className="p-3 text-xs">{s.failure_reason || "—"}{s.review_status === "pending_review" && <p className="mt-1 font-medium text-amber-800">Needs review</p>}</td>
       <td className="tnum p-3 text-right text-xs">{s.attempt_count}</td>
@@ -43,15 +43,23 @@ const Row = ({ s }) => {
 
 export default function AdminSchemesPage() {
   const [status, setStatus] = useState("");
-  const params = { status: status || undefined, page_size: 200 };
+  const [category, setCategory] = useState("");
+  const params = { status: status || undefined, category: category || undefined, page_size: 200 };
   const q = useQuery({ queryKey: ["admin", "schemes", params], queryFn: () => adminService.schemes(params), refetchInterval: 10000 });
+  const dash = useQuery({ queryKey: ["admin", "dashboard"], queryFn: adminService.dashboard });
   return (
     <div data-testid="admin-schemes-page">
       <PageHeader title="Scheme monitor" description="Every discovered scheme, its Details extraction status and failure reason." />
-      <select aria-label="Filter by status" data-testid="admin-status-filter" value={status} onChange={(e) => setStatus(e.target.value)} className="mb-4 h-10 rounded-md border bg-white px-3 text-sm">
+      <div className="mb-4 flex flex-wrap gap-2">
+      <select aria-label="Filter by status" data-testid="admin-status-filter" value={status} onChange={(e) => setStatus(e.target.value)} className="h-10 rounded-md border bg-white px-3 text-sm">
         <option value="">All statuses</option>
         {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
       </select>
+      <select aria-label="Filter by category" data-testid="admin-category-filter" value={category} onChange={(e) => setCategory(e.target.value)} className="h-10 rounded-md border bg-white px-3 text-sm">
+        <option value="">All categories</option>
+        {(dash.data?.categories || []).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+      </select>
+      </div>
       {q.isLoading && <LoadingState />}
       {q.isError && <ErrorState title="Could not load schemes" message={normalizeError(q.error).message} onRetry={q.refetch} />}
       {q.data && q.data.total === 0 && <p data-testid="admin-schemes-empty" className="rounded-lg border bg-white p-6 text-sm text-muted-foreground">No schemes recorded. Start a discovery run from the Extraction page.</p>}

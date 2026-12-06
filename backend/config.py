@@ -1,5 +1,6 @@
 """Central configuration: loads and validates environment variables."""
 import os
+import shutil
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -38,6 +39,10 @@ class Settings:
     mahadbt_request_interval_seconds: float = 3.0
     mahadbt_timeout_seconds: float = 20.0
     mahadbt_max_retries: int = 2
+    mahadbt_browser_enabled: bool = True
+    mahadbt_browser_path: Optional[str] = None
+    mahadbt_max_listing_pages: int = 50
+    mahadbt_render_timeout_seconds: float = 25.0
 
     @property
     def llm_configured(self) -> bool:
@@ -96,6 +101,11 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         mahadbt_request_interval_seconds=_positive_number(env, "MAHADBT_REQUEST_INTERVAL_SECONDS", "3", float),
         mahadbt_timeout_seconds=_positive_number(env, "MAHADBT_TIMEOUT_SECONDS", "20", float),
         mahadbt_max_retries=_non_negative_int(env, "MAHADBT_MAX_RETRIES", "2"),
+        mahadbt_browser_enabled=(env.get("MAHADBT_BROWSER_ENABLED") or "true").strip().lower() in ("1", "true", "yes"),
+        mahadbt_browser_path=(env.get("MAHADBT_BROWSER_PATH") or "").strip() or next(
+            (p for p in (shutil.which(n) for n in ("google-chrome", "chromium", "chromium-browser")) if p), None),
+        mahadbt_max_listing_pages=_positive_number(env, "MAHADBT_MAX_LISTING_PAGES", "50", int),
+        mahadbt_render_timeout_seconds=_positive_number(env, "MAHADBT_RENDER_TIMEOUT_SECONDS", "25", float),
     )
 
 

@@ -6,12 +6,12 @@ and Details content is split by whatever headings/labels the page uses. GR links
 import re
 from dataclasses import dataclass, field
 from typing import Optional
-from urllib.parse import urljoin
+from urllib.parse import parse_qs, urljoin, urlparse
 
 from bs4 import BeautifulSoup, Tag
 
 from utils.common import normalize_text
-from utils.source_policy import is_gr_link
+from utils.source_policy import is_allowed_source, is_gr_link
 
 DETAILS_LABEL_RE = re.compile(r"^\s*(view\s+)?(scheme\s+)?details?\s*$|^\s*तपशील\s*$|^\s*अधिक\s+माहिती\s*$", re.IGNORECASE)
 ACTION_LABEL_RE = re.compile(r"^\s*(?:(?:view\s+)?(?:scheme\s+)?details?|apply(?:\s+now)?|tentative\s+benefits?|g\.?\s*r\.?\s*s?|government\s+resolutions?|शासन\s+निर्णय|अर्ज\s+करा|तपशील)\s*$", re.IGNORECASE)
@@ -43,6 +43,8 @@ class ListingEntry:
     category: Optional[str]
     details_url: Optional[str]
     gr_links_ignored: int = 0
+    control_index: Optional[int] = None
+    scheme_identifier: Optional[str] = None
 
 
 @dataclass
@@ -119,13 +121,31 @@ def _department(container: Tag) -> Optional[str]:
     return None
 
 
+def _identifier(container: Tag, control: Tag, url: Optional[str]) -> Optional[str]:
+    for el in (control, container):
+        for attr in ("data-scheme-id", "data-schemeid", "data-id"):
+            if el.get(attr):
+                return normalize_text(el.get(attr))
+    if url:
+        qs = parse_qs(urlparse(url).query)
+        for key in ("schemeId", "schemeid", "scheme_id", "SchemeId", "id"):
+            if qs.get(key):
+                return qs[key][0]
+    return None
+
+
+def control_label(control: Tag) -> str:
+    return normalize_text(control.get("value") if control.name == "input" else _text(control)) or normalize_text(control.get("title") or control.get("aria-label"))
+
+
 def parse_listing(html: str, base_url: str) -> list[ListingEntry]:
     soup = BeautifulSoup(html or "", "html.parser")
-    entries, seen = [], set()
+    entries, seen, ordinal = [], set(), -1
     for control in soup.find_all(["a", "button", "input"]):
-        label = normalize_text(control.get("value") if control.name == "input" else _text(control)) or normalize_text(control.get("title") or control.get("aria-label"))
+        label = control_label(control)
         if not DETAILS_LABEL_RE.match(label or ""):
             continue
+        ordinal += 1  # position among Details controls, used to click the same control in a browser
         container = _entry_container(control)
         name = _scheme_name(container)
         if not name:
@@ -135,13 +155,79 @@ def parse_listing(html: str, base_url: str) -> list[ListingEntry]:
             url = None
         gr_count = sum(1 for a in container.find_all(["a", "button"]) if is_gr_link(a.get("href") or "", _text(a)))
         department = _department(container)
-        key = (name.casefold(), (department or "").casefold(), url)
+        key = (name.casefold(), (department or "").casefold(), url or f"#control-{ordinal}")
         if key in seen:
             continue
         seen.add(key)
         entries.append(ListingEntry(name=name, department=department, category=_labelled(container, "category"),
-                                    details_url=url, gr_links_ignored=gr_count))
+                                    details_url=url, gr_links_ignored=gr_count, control_index=ordinal,
+                                    scheme_identifier=_identifier(container, control, url)))
     return entries
+
+
+NEXT_LABEL_RE = re.compile(r"^\s*(next|next\s+page|पुढील|→|›|»|>|>>)\s*$", re.IGNORECASE)
+
+
+def find_next_page(html: str, base_url: str) -> tuple[Optional[str], bool]:
+    """Returns (next page URL, has a script-only next control)."""
+    soup = BeautifulSoup(html or "", "html.parser")
+    js_only = False
+    for el in soup.select("a[rel~=next], link[rel~=next]") + soup.find_all(["a", "button"]):
+        if el.name != "link" and not ("next" in (el.get("rel") or []) or NEXT_LABEL_RE.match(control_label(el) or "")):
+            continue
+        if el.has_attr("disabled") or el.get("aria-disabled") == "true" or "disabled" in " ".join(el.get("class", [])):
+            continue
+        url = _control_url(el, base_url)
+        if url and not is_gr_link(url):
+            return url, False
+        js_only = True
+    return None, js_only
+
+
+CATEGORY_WORDS = re.compile(r"student|विद्यार्थी|farmer|शेतकरी|pension|निवृत्ती|पेन्शन|divyang|दिव्यांग|disab|women|महिला|labou?r|कामगार|welfare|कल्याण|assistance|सहाय्य|beneficiar|लाभार्थी", re.I)
+CATEGORY_CONTAINER = re.compile(r"categor|beneficiar|user-?type|tile", re.I)
+NON_CATEGORY = re.compile(r"login|log in|sign|register|registration|apply|home|contact|faq|help|about|grievance|track|status|notice|"
+                          r"download|privacy|terms|sitemap|logout|language|english|मराठी|लॉगिन|नोंदणी|details?$|तपशील", re.I)
+
+
+def parse_categories(html: str, base_url: str) -> list[dict]:
+    """Scheme categories offered on the homepage, found by wording or category-like containers (not a fixed list)."""
+    soup = BeautifulSoup(html or "", "html.parser")
+    for tag in soup(["script", "style", "noscript", "footer"]):
+        tag.decompose()
+    out, seen = [], set()
+    for el in soup.find_all(["a", "button"]):
+        label = control_label(el)
+        url = _control_url(el, base_url)
+        if not label or not url or not (3 <= len(label) <= 90) or NON_CATEGORY.search(label) or is_gr_link(url, label):
+            continue
+        if not is_allowed_source(url) or urlparse(url).path in ("", "/") or DOC_EXT_RE.search(url):
+            continue
+        in_container = any(CATEGORY_CONTAINER.search(" ".join(p.get("class", [])) + " " + (p.get("id") or ""))
+                           for p in [el, *el.parents] if isinstance(p, Tag))
+        if not (CATEGORY_WORDS.search(label) or in_container):
+            continue
+        clean = url.split("#")[0]
+        if clean in seen:
+            continue
+        seen.add(clean)
+        out.append({"name": label, "url": clean})
+    return out
+
+
+GENERIC_TITLE = re.compile(r"^(scheme\s+)?details?$|^तपशील$|^mahadbt|^scheme information$", re.I)
+
+
+def title_conflict(title: Optional[str], name: str, other_names: set, full_text: str = "") -> bool:
+    """True when the Details page clearly belongs to a different scheme than the one whose button was opened."""
+    t, n = normalize_text(title).casefold(), normalize_text(name).casefold()
+    if not t or GENERIC_TITLE.search(t) or t == n:
+        return False
+    if t in other_names:
+        return True
+    tw, nw = set(re.findall(r"\w+", t)), set(re.findall(r"\w+", n))
+    overlap = len(tw & nw) / max(len(tw | nw), 1)
+    return overlap < 0.34 and n not in normalize_text(full_text).casefold()
 
 
 def _classify(heading: str) -> list[str]:

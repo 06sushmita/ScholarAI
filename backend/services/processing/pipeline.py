@@ -123,7 +123,7 @@ class ProcessingService:
             await self._finish(run_id, scheme_id, "content_processing", "failed", f"internal_error ({type(exc).__name__})")
 
     async def _process_documents(self, run_id, scheme, only_failed) -> bool:
-        query = {"scheme_id": scheme["id"], "document_type": "pdf"}
+        query = {"scheme_id": scheme["id"], "document_type": "pdf", "linked": {"$ne": False}}
         if only_failed:
             query["processing_status"] = {"$in": ["failed", None]}
         docs = await self.db.documents.find(query, {"_id": 0}).to_list(200)
