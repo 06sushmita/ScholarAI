@@ -1,5 +1,6 @@
 """Phase 3 admin eligibility sandbox: flexible beneficiary test profiles + deterministic evaluation + reproduction."""
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -93,7 +94,7 @@ async def evaluate(body: EvaluateIn, request: Request, admin: dict = Depends(adm
         attrs = profile["attributes"]
     else:
         attrs = _attrs(body.attributes)
-    as_of = body.as_of or date.today()
+    as_of = body.as_of or datetime.now(ZoneInfo("Asia/Kolkata")).date()  # Maharashtra local date
     results = await elig.evaluate(db, attrs, as_of, body.category, body.scheme_ids)
     doc = await elig.store_evaluation(db, admin, profile, attrs, as_of, {"category": body.category, "scheme_ids": body.scheme_ids}, results)
     await audit(db, admin["user_id"], "eligibility.evaluated", "eligibility_evaluation", doc["id"], {"schemes": len(results)})

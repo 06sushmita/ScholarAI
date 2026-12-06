@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ProvenanceBadge } from "@/components/common/ProvenanceBadge";
 import { LoadingState } from "@/components/states/LoadingState";
@@ -28,17 +28,17 @@ const parseValue = (raw) => {
   return !Number.isNaN(Number(t)) ? Number(t) : t;
 };
 
-const NoteDialog = ({ open, onClose, title, confirm, onSubmit, pending, minLength = 3, children, testId }) => {
+const NoteDialog = ({ open, onClose, title, confirm, onSubmit, pending, minLength = 3, blocked = false, children, testId }) => {
   const [note, setNote] = useState("");
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent data-testid={testId}>
-        <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>Your note is saved in the rule’s audit trail.</DialogDescription></DialogHeader>
         {children}
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note for the audit trail" data-testid={`${testId}-note`} />
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button disabled={pending || note.trim().length < minLength} onClick={() => onSubmit(note)} data-testid={`${testId}-confirm`}>{confirm}</Button>
+          <Button disabled={pending || blocked || note.trim().length < minLength} onClick={() => onSubmit(note)} data-testid={`${testId}-confirm`}>{confirm}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -49,7 +49,7 @@ const EditDialog = ({ rule, open, onClose, onSubmit, pending }) => {
   const c = rule.condition, ev = rule.evidence;
   const [f, setF] = useState({ attribute: c.attribute || "", operator: c.operator || "", value: Array.isArray(c.value) ? c.value.join(", ") : c.value ?? "",
     unit: c.unit || "", mandatory: c.mandatory === true ? "true" : c.mandatory === false ? "false" : "", quotation: ev.quotation || "",
-    section_heading: ev.section_heading || "", page_number: ev.page_number ?? "", note: "" });
+    section_heading: ev.section_heading || "", page_number: ev.page_number ?? "", applicability: c.applicability || "", note: "" });
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
   const submit = () => {
     const body = { note: f.note };
@@ -60,6 +60,7 @@ const EditDialog = ({ rule, open, onClose, onSubmit, pending }) => {
     if (f.unit !== (c.unit || "")) body.unit = f.unit || null;
     const m = f.mandatory === "" ? null : f.mandatory === "true";
     if (m !== (c.mandatory ?? null)) body.mandatory = m;
+    if (f.applicability !== (c.applicability || "")) body.applicability = f.applicability || null;
     if (f.quotation !== (ev.quotation || "")) body.quotation = f.quotation;
     if (f.section_heading !== (ev.section_heading || "")) body.section_heading = f.section_heading;
     if (String(f.page_number) !== String(ev.page_number ?? "")) body.page_number = f.page_number === "" ? null : Number(f.page_number);
@@ -69,8 +70,7 @@ const EditDialog = ({ rule, open, onClose, onSubmit, pending }) => {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl" data-testid="edit-dialog">
-        <DialogHeader><DialogTitle>Correct rule (creates version {rule.version + 1})</DialogTitle></DialogHeader>
-        <p className="text-xs text-muted-foreground">The current version is kept in history. The new version re-runs all six checks and needs approval again.</p>
+        <DialogHeader><DialogTitle>Correct rule (creates a new version)</DialogTitle><DialogDescription>The current version is kept in history. The new version re-runs all six checks and needs approval again.</DialogDescription></DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           {field("Attribute", <Input value={f.attribute} onChange={set("attribute")} data-testid="edit-attribute" />)}
           {field("Operator", <select className="h-9 rounded-md border bg-white px-2 text-sm" value={f.operator} onChange={set("operator")} data-testid="edit-operator">
@@ -83,6 +83,7 @@ const EditDialog = ({ rule, open, onClose, onSubmit, pending }) => {
             ? field("PDF page number", <Input type="number" value={f.page_number} onChange={set("page_number")} data-testid="edit-page" />)
             : field("Section heading", <Input value={f.section_heading} onChange={set("section_heading")} data-testid="edit-section" />)}
         </div>
+        {field("Applies to (scheme component, optional)", <Input value={f.applicability} onChange={set("applicability")} placeholder="e.g. special component" data-testid="edit-applicability" />)}
         {field("Exact quotation from the source", <Textarea value={f.quotation} onChange={set("quotation")} data-testid="edit-quotation" />)}
         {field("Reason for the correction", <Textarea value={f.note} onChange={set("note")} data-testid="edit-note" />)}
         <DialogFooter>
@@ -109,9 +110,15 @@ const Actions = ({ rule }) => {
   });
   const s = rule.status, head = rule.is_head;
   const go = (fn, msg) => m.mutate({ fn, msg });
-  const canApprove = head && (s === "VERIFIED" || s === "NEEDS_MANUAL_REVIEW");
+  const g5 = (rule.gates || []).find((g) => g.gate === 5);
+  const notEvaluable = (g5?.issues || []).some((i) => ["attribute_not_deterministically_evaluable", "operator_unclear"].includes(i));
+  const correctionOpen = !!rule.correction_request?.open;
+  const blockReason = notEvaluable ? "This condition cannot be checked automatically. Use “Correct rule” to turn it into a structured condition."
+    : correctionOpen ? "A correction was requested. Use “Correct rule” to create a corrected version." : null;
+  const canApprove = head && (s === "VERIFIED" || s === "NEEDS_MANUAL_REVIEW") && !blockReason;
   return (
-    <div className="flex flex-wrap gap-2" data-testid="rule-actions">
+    <div className="flex max-w-xl flex-wrap gap-2" data-testid="rule-actions">
+      {blockReason && head && ["VERIFIED", "NEEDS_MANUAL_REVIEW"].includes(s) && <p className="w-full rounded-md bg-amber-50 p-2 text-xs text-amber-900" data-testid="approve-blocked-reason">{blockReason}</p>}
       {canApprove && <Button size="sm" onClick={() => setDlg("approve")} data-testid="action-approve">Approve</Button>}
       {(s === "ADMIN_APPROVED" || (s === "INACTIVE" && !rule.paused_reason)) && <Button size="sm" onClick={() => go(() => ruleService.activate(rule.id), "Rule is now active")} disabled={m.isPending} data-testid="action-activate">Activate</Button>}
       {s === "ACTIVE" && <Button size="sm" variant="outline" onClick={() => setDlg("deactivate")} data-testid="action-deactivate">Deactivate</Button>}
@@ -122,7 +129,7 @@ const Actions = ({ rule }) => {
       {REVIEWABLE.includes(s) && <Button size="sm" variant="destructive" onClick={() => setDlg("reject")} data-testid="action-reject">Reject</Button>}
 
       <NoteDialog open={dlg === "approve"} onClose={() => setDlg(null)} title="Approve this rule" confirm="Approve" testId="approve-dialog" pending={m.isPending}
-        minLength={s === "NEEDS_MANUAL_REVIEW" ? 10 : 0}
+        minLength={s === "NEEDS_MANUAL_REVIEW" ? 10 : 0} blocked={s === "NEEDS_MANUAL_REVIEW" && !manual}
         onSubmit={(note) => go(() => ruleService.approve(rule.id, { note: note || null, manual_verification: manual }), "Rule approved")}>
         {s === "NEEDS_MANUAL_REVIEW" && (
           <label className="flex items-start gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900">

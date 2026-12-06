@@ -7,7 +7,7 @@ from typing import Optional
 
 from pymongo import ReturnDocument
 
-from services.verification.gates import norm, run_gates, source_text, status_from_gates
+from services.verification.gates import compare_rules, norm, run_gates, source_text, status_from_gates
 from utils.common import audit, new_id, now_iso
 
 logger = logging.getLogger("app.verification")
@@ -20,6 +20,7 @@ LIVE_PEERS = ["VERIFIED", "NEEDS_MANUAL_REVIEW", "CONFLICT_DETECTED", "ADMIN_APP
 EDITABLE_FIELDS = ("rule_name", "description", "attribute", "operator", "value", "unit", "value_basis", "mandatory", "applicability",
                    "quotation", "section_heading", "page_number")
 MANDATORY_MAP = {"mandatory": True, "optional": False}
+MAX_PEER_SCHEMES, MAX_PEER_PAGES = 2000, 20000
 
 
 class RuleError(Exception):
@@ -150,10 +151,19 @@ class RuleService:
         return ctx
 
     async def _quote_elsewhere(self, scheme_id, q) -> Optional[str]:
-        async for c in self.db.scheme_extracted_content.find({"scheme_id": {"$ne": scheme_id}}, {"_id": 0, "scheme_id": 1, "full_text": 1, "sections": 1}):
+        """Only runs when the quote is NOT in the rule's own source. Checks the current Details version of other schemes in the
+        same category (where similar schemes live) plus their linked PDF pages; bounded for portal-scale data."""
+        scheme = await self.db.scholarships.find_one({"id": scheme_id}, {"_id": 0, "category": 1})
+        peers = await self.db.scholarships.find({"id": {"$ne": scheme_id}, "category": (scheme or {}).get("category")},
+                                                {"_id": 0, "id": 1, "latest_content_version": 1}).to_list(MAX_PEER_SCHEMES)
+        keys = [{"scheme_id": p["id"], "version": p["latest_content_version"]} for p in peers if p.get("latest_content_version")]
+        if not keys:
+            return None
+        async for c in self.db.scheme_extracted_content.find({"$or": keys}, {"_id": 0, "scheme_id": 1, "full_text": 1, "sections": 1}):
             if q in norm(c.get("full_text") or " ".join(s.get("text") or "" for s in c.get("sections") or [])):
                 return c["scheme_id"]
-        async for p in self.db.document_pages.find({"scheme_id": {"$ne": scheme_id}, "has_text": True}, {"_id": 0, "scheme_id": 1, "text": 1}):
+        async for p in self.db.document_pages.find({"scheme_id": {"$in": [k["scheme_id"] for k in keys]}, "has_text": True},
+                                                   {"_id": 0, "scheme_id": 1, "text": 1}).limit(MAX_PEER_PAGES):
             if q in norm(p.get("text")):
                 return p["scheme_id"]
         return None
@@ -168,7 +178,12 @@ class RuleService:
             return await self._transition(rule_id, ["VERIFICATION_PENDING"], {"$set": {"status": "NEEDS_MANUAL_REVIEW", "verification_status": "error"}},
                                           actor, "verification_error", details={"error": type(exc).__name__})
         status = status_from_gates(gates)
+        admin_flag = (rule.get("correction_request") or {}).get("open") or rule.get("admin_review_flag")
+        if status == "VERIFIED" and admin_flag:  # an administrator's review request is never cleared by automatic checks
+            status = "NEEDS_MANUAL_REVIEW"
         vstatus = {"VERIFIED": "passed", "REJECTED": "failed", "CONFLICT_DETECTED": "conflict", "NEEDS_MANUAL_REVIEW": "needs_review"}[status]
+        if admin_flag and status == "NEEDS_MANUAL_REVIEW" and not any(g["result"] == "review" for g in gates):
+            vstatus = "needs_review"
         upd = {"status": status, "verification_status": vstatus, "gates": gates, "gates_run_at": now_iso(),
                "gate_summary": {r: sum(g["result"] == r for g in gates) for r in ("pass", "fail", "review", "conflict", "pending")},
                "rejected_by": "verification_gates" if status == "REJECTED" else None}
@@ -230,6 +245,8 @@ class RuleService:
                 raise RuleError("Set whether the condition is mandatory or optional before approving", 422)
         else:
             raise RuleError(f"Only VERIFIED rules (or NEEDS_MANUAL_REVIEW with manual verification) can be approved; this rule is {rule['status']}")
+        if (rule.get("correction_request") or {}).get("open"):
+            raise RuleError("A correction was requested for this rule; use 'Correct rule' to create a corrected version, or reject it")
         if await self.db.rule_conflicts.count_documents({"rule_keys": rule["rule_key"], "status": "open"}, limit=1):
             raise RuleError("Resolve the open conflict for this rule first")
         approval = {"approved_by": actor["user_id"], "approved_by_email": actor.get("email"), "approved_at": now_iso(),
@@ -267,7 +284,8 @@ class RuleService:
                                       actor, "correction_requested", note, extra_filter={"is_head": True})
 
     async def mark_manual_review(self, rule_id, actor, note) -> dict:
-        return await self._transition(rule_id, REVIEWABLE, {"$set": {"status": "NEEDS_MANUAL_REVIEW", "approval": None}}, actor, "marked_manual_review", note,
+        flag = {"note": note, "by": actor["user_id"], "at": now_iso()}
+        return await self._transition(rule_id, REVIEWABLE, {"$set": {"status": "NEEDS_MANUAL_REVIEW", "approval": None, "admin_review_flag": flag}}, actor, "marked_manual_review", note,
                                       extra_filter={"is_head": True})
 
     async def reverify(self, rule_id, actor) -> dict:
@@ -306,6 +324,13 @@ class RuleService:
             raise RuleError(f"Cannot activate: {stale.replace('_', ' ')}; re-verify against the current source")
         if await self.db.rule_conflicts.count_documents({"rule_keys": rule["rule_key"], "status": "open"}, limit=1):
             raise RuleError("Resolve the open conflict for this rule first")
+        if rule["condition"].get("mandatory"):
+            async for other in self.db.eligibility_rules.find({"scheme_id": rule["scheme_id"], "status": "ACTIVE", "rule_key": {"$ne": rule["rule_key"]},
+                                                               "condition.attribute": rule["condition"].get("attribute"), "condition.mandatory": True}, {"_id": 0}):
+                hit = compare_rules(rule, other)
+                if hit and hit[0] == "contradictory_conditions":
+                    raise RuleError(f"Cannot activate: it contradicts active mandatory rule '{other.get('rule_name')}', so nobody could qualify. "
+                                    "Set a different applicability (scheme component) or mark one of them optional first")
         fresh = run_gates(rule, await self.load_context(rule))  # evidence must still hold at activation time
         fs = status_from_gates(fresh)
         if fs in ("REJECTED", "CONFLICT_DETECTED") or (fs == "NEEDS_MANUAL_REVIEW" and not rule["approval"].get("manual_verification")):

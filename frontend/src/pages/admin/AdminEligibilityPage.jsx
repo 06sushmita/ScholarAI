@@ -71,7 +71,7 @@ const ResultCard = ({ r }) => (
     <p className="mt-2 text-sm" data-testid={`result-explanation-${r.scheme_id}`}>{r.explanation}</p>
     {r.conditions.length > 0 && (
       <details className="mt-2">
-        <summary className="cursor-pointer text-xs font-medium text-primary">Conditions and evidence ({r.conditions.length}) · rules {r.rule_versions.join(", ")}</summary>
+        <summary className="cursor-pointer text-xs font-medium text-primary">Conditions and evidence ({r.conditions.length}) · rules {r.conditions.map((c) => `${c.rule_name || c.attribute} v${c.rule_version}`).join(", ")}</summary>
         <ul className="mt-2 space-y-2">
           {r.conditions.map((c) => (
             <li key={c.rule_id} className="rounded-md border-l-4 border-primary/50 bg-slate-50 p-3 text-xs" data-testid={`condition-${c.rule_id}`}>
@@ -98,7 +98,7 @@ export default function AdminEligibilityPage() {
   const run = useMutation({ mutationFn: () => eligibilityService.evaluate({ profile_id: profileId, category: category || null, as_of: asOf }),
     onSuccess: (d) => { setEvaluation(d); setRepro(null); }, onError: (e) => toast.error(normalizeError(e).message) });
   const rep = useMutation({ mutationFn: () => eligibilityService.reproduce(evaluation.id), onSuccess: setRepro, onError: (e) => toast.error(normalizeError(e).message) });
-  const archive = useMutation({ mutationFn: (id) => eligibilityService.archiveProfile(id), onSuccess: () => { setProfileId(""); qc.invalidateQueries({ queryKey: ["elig", "profiles"] }); } });
+  const archive = useMutation({ mutationFn: (id) => eligibilityService.archiveProfile(id), onSuccess: () => { setProfileId(""); setEvaluation(null); setRepro(null); toast.success("Profile archived"); qc.invalidateQueries({ queryKey: ["elig", "profiles"] }); } });
   const selected = useMemo(() => profiles.data?.items.find((p) => p.id === profileId), [profiles.data, profileId]);
   if (reg.isLoading) return <LoadingState />;
   if (reg.isError) return <ErrorState title="Could not load" message={normalizeError(reg.error).message} onRetry={reg.refetch} />;
@@ -113,7 +113,7 @@ export default function AdminEligibilityPage() {
           <div className="rounded-lg border bg-white p-4" data-testid="evaluate-panel">
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Test profile
-                <select className={cls} value={profileId} onChange={(e) => setProfileId(e.target.value)} data-testid="evaluate-profile">
+                <select className={cls} value={profileId} onChange={(e) => { setProfileId(e.target.value); setEvaluation(null); setRepro(null); }} data-testid="evaluate-profile">
                   <option value="">Choose…</option>{(profiles.data?.items || []).map((p) => <option key={p.id} value={p.id}>{p.label} ({p.beneficiary_type.replace(/_/g, " ")})</option>)}</select></label>
               <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">Category
                 <select className={cls} value={category} onChange={(e) => setCategory(e.target.value)} data-testid="evaluate-category">
@@ -123,7 +123,7 @@ export default function AdminEligibilityPage() {
             {selected && <p className="mt-2 break-all font-mono text-xs text-muted-foreground" data-testid="selected-profile-attrs">{Object.keys(selected.attributes).length ? JSON.stringify(selected.attributes) : "No attributes known"}</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" disabled={!profileId || run.isPending} onClick={() => run.mutate()} data-testid="evaluate-run">Check eligibility</Button>
-              {selected && <Button size="sm" variant="ghost" onClick={() => archive.mutate(selected.id)} data-testid="profile-archive">Archive profile</Button>}
+              {selected && <Button size="sm" variant="ghost" onClick={() => window.confirm(`Archive test profile "${selected.label}"? It stays in past evaluations.`) && archive.mutate(selected.id)} data-testid="profile-archive">Archive profile</Button>}
             </div>
           </div>
           {evaluation && (

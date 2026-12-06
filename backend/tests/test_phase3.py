@@ -484,3 +484,40 @@ class TestRealData:
         live = _run(go())
         if not live:
             pytest.skip("BLOCKED: no live MahaDBT 2.0 schemes have been extracted (portal unreachable from this server)")
+
+
+class TestReviewFixes:
+    """Regression tests for testing-agent iteration 5 findings."""
+
+    def test_reverify_keeps_admin_review_and_correction_requests(self):
+        async def fn(db, svc, ids):
+            a = await rule_by_name(db, ids["divyang_scholar"], "UDID card")
+            b = await rule_by_name(db, ids["divyang_scholar"], "Disability 40%+")
+            await svc.mark_manual_review(a["id"], ADMIN, "please double-check wording")
+            await svc.request_correction(b["id"], ADMIN, "threshold looks wrong")
+            ra, rb = await svc.reverify(a["id"], ADMIN), await svc.reverify(b["id"], ADMIN)
+            try:
+                await svc.approve(b["id"], ADMIN, "confirmed manually against source", True)
+                blocked = False
+            except RuleError:
+                blocked = True
+            fixed = await svc.edit(b["id"], ADMIN, {"rule_name": "Disability 40% or more"}, "addressed correction")
+            return ra["status"], rb["status"], blocked, fixed
+        sa, sb, blocked, fixed = with_db(fn)
+        assert sa == "NEEDS_MANUAL_REVIEW" and sb == "NEEDS_MANUAL_REVIEW" and blocked
+        assert fixed["status"] == "VERIFIED" and fixed["correction_request"] is None
+
+    def test_contradictory_mandatory_rules_cannot_both_be_active(self):
+        async def fn(db, svc, ids):
+            c = await db.rule_conflicts.find_one({"scheme_id": ids["welfare_women"], "status": "open"}, {"_id": 0})
+            await svc.resolve_conflict(c["id"], ADMIN, "dismiss", "Different components of the scheme; both valid")
+            r1, r2 = [await svc.get(i) for i in c["rule_ids"]]
+            await approve_activate(svc, r1)
+            await svc.approve(r2["id"], ADMIN)
+            try:
+                await svc.activate(r2["id"], ADMIN)
+                return "activated"
+            except RuleError as exc:
+                return str(exc)
+        msg = with_db(fn)
+        assert "contradicts active mandatory rule" in msg

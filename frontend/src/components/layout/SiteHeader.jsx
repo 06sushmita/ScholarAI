@@ -30,7 +30,7 @@ export const useNavItems = () => {
 };
 
 const linkClass = ({ isActive }) =>
-  `whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium transition-colors duration-150 ${
+  `whitespace-nowrap rounded-md px-2 py-2 text-[13px] font-medium transition-colors duration-150 ${
     isActive ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"
   }`;
 

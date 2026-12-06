@@ -96,8 +96,60 @@
 # END - Testing Protocol - DO NOT EDIT OR REMOVE THIS SECTION
 #====================================================================================================
 
+user_problem_statement: "MahaDBT Scholarship Eligibility Assistant - PHASE 3: 7 verification gates for AI rule drafts, rule status/version management (pause on Details change), admin approval, deterministic TRUE/FALSE/UNKNOWN eligibility engine across all MahaDBT categories and non-student beneficiaries, admin rule verification dashboard + eligibility test screen. User choices: pause rules on source change; one admin approves; admin edits create new version that re-runs checks; deterministic checks only (no AI opinion); backend + admin test screen (no student-facing eligibility yet)."
 
+backend:
+  - task: "Phase 3 seven verification gates + rule lifecycle (services/verification/gates.py, service.py)"
+    implemented: true
+    working: true
+    file: "backend/services/verification/service.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Import AI drafts -> eligibility_rules, gates 1-6 auto, gate 7 admin approval; statuses AI_DRAFT..SUPERSEDED; conflicts collection; edit creates new version; reconcile_versions pauses rules on Details change; rule_audit trail. pytest tests/test_phase3.py passes."
+  - task: "Phase 3 deterministic eligibility engine + admin eligibility APIs"
+    implemented: true
+    working: true
+    file: "backend/services/eligibility/engine.py, routes/admin_eligibility.py, routes/admin_rules.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Only ACTIVE approved rules; mandatory FALSE->NOT_ELIGIBLE, UNKNOWN->NEEDS_MORE_INFORMATION; UNDER_REVIEW when source changed; NO_ACTIVE_RULES; reproducible hash; flexible beneficiary profiles (soft-archive)."
 
-#====================================================================================================
-# Testing Data - Main Agent and testing sub agent both should log testing data below this section
-#====================================================================================================
+frontend:
+  - task: "Admin rule verification dashboard (/admin/rules, /admin/rules/:id) and eligibility test (/admin/eligibility)"
+    implemented: true
+    working: "NA"
+    file: "frontend/src/pages/admin/AdminRulesPage.jsx, AdminRuleDetailPage.jsx, AdminEligibilityPage.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Filters, summary matrix, conflicts tab, gate checklist, Details comparison with highlight, documents, versions, audit, actions dialogs; profile builder + evaluate + reproduce."
+
+metadata:
+  created_by: "main_agent"
+  version: "1.0"
+  test_sequence: 5
+  run_ui: true
+
+test_plan:
+  current_focus:
+    - "Phase 3 seven verification gates + rule lifecycle"
+    - "Phase 3 deterministic eligibility engine + admin eligibility APIs"
+    - "Admin rule verification dashboard and eligibility test"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+  - agent: "main"
+    message: "Phase 3 implemented. SAMPLE data seeded in preview DB (12 [SAMPLE] schemes, 6 categories, 37 rules incl. deliberate flaws). Credentials in /app/memory/test_credentials.md. MongoDB in this container has a 1024 soft open-files limit; full pytest needs `sudo prlimit --pid $(pgrep -x mongod) --nofile=65536:1048576` first."

@@ -1,4 +1,5 @@
 import { CheckCircle2, Clock, AlertTriangle, XCircle, GitMerge } from "lucide-react";
+import { Link } from "react-router-dom";
 import { StatusBadge } from "@/components/common/StatusBadge";
 
 export const RULE_TONE = {
@@ -36,7 +37,8 @@ export const GateList = ({ gates }) => {
               <p className="text-sm font-medium">Gate {g.gate} · {g.name} <span className={`ml-1 text-xs uppercase ${GATE_COLOR[g.result]}`} data-testid={`gate-${g.gate}-result`}>{g.result}</span></p>
               {g.issues?.length > 0 && <p className="mt-1 text-xs text-slate-700">{g.issues.map((i) => i.replace(/_/g, " ")).join(" · ")}</p>}
               {g.gate === 6 && g.details?.related_rules?.length > 0 && (
-                <p className="mt-1 text-xs text-muted-foreground">Related: {g.details.related_rules.map((r) => r.kind.replace(/_/g, " ")).join(", ")}</p>)}
+                <p className="mt-1 text-xs text-muted-foreground">Related: {g.details.related_rules.map((r, i) => (
+                  <span key={r.rule_id}>{i > 0 && ", "}<Link to={`/admin/rules/${r.rule_id}`} className="text-primary hover:underline" data-testid={`gate6-related-${r.rule_id}`}>{r.rule_name || "rule"}</Link> ({r.kind.replace(/_/g, " ")})</span>))}</p>)}
             </div>
           </li>
         );

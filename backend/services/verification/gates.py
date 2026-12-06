@@ -348,7 +348,7 @@ def gate6_consistency(rule, ctx):
         kind, level = hit
         if level == "conflict" and frozenset((rule["rule_key"], other["rule_key"])) in dismissed:
             level, kind = "pass", f"{kind}_dismissed_by_admin"
-        found.append({"rule_id": other["id"], "rule_key": other["rule_key"], "kind": kind, "level": level,
+        found.append({"rule_id": other["id"], "rule_key": other["rule_key"], "rule_name": other.get("rule_name"), "kind": kind, "level": level,
                       "other_source_type": other["evidence"].get("source_type")})
         if level != "pass":
             levels[kind] = level
