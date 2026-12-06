@@ -11,6 +11,7 @@ from config import APP_NAME, APP_VERSION, Settings, get_settings
 from database import Database
 from llm import LLMService
 from routes.admin import router as admin_router
+from routes.admin_processing import router as admin_processing_router
 from routes.auth import router as auth_router
 from routes.health import router as health_router
 from routes.schemes import router as schemes_router
@@ -33,6 +34,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             await app.state.db.db.users.update_many({"role": "member"}, {"$set": {"role": "student"}})
             await app.state.db.db.discovery_logs.update_many(
                 {"status": "running"}, {"$set": {"status": "failed", "error": "interrupted_by_restart"}})
+            await app.state.db.db.extraction_runs.update_many(
+                {"status": "running"}, {"$set": {"status": "failed", "error": "interrupted_by_restart"}})
         app.state.llm = LLMService(settings)
         logger.info("Application started", extra={"llm_configured": settings.llm_configured})
         yield
@@ -42,7 +45,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.state.settings = settings
     app.include_router(health_router)
     app.include_router(clerk_router)
-    for router in (auth_router, users_router, student_router, schemes_router, admin_router):
+    for router in (auth_router, users_router, student_router, schemes_router, admin_router, admin_processing_router):
         app.include_router(router)
     register_exception_handlers(app)
     app.add_middleware(RequestContextMiddleware)

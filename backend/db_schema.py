@@ -4,6 +4,7 @@ from pymongo import ASCENDING, DESCENDING, IndexModel
 SCHEME_STATUSES = ["discovered", "details_accessed", "extracted", "partially_extracted", "failed", "inaccessible", "pending_review"]
 RULE_STATUSES = ["draft", "pending_review", "approved", "active", "rejected", "superseded"]
 ROLES = ["admin", "student"]
+PROCESSING_STATUSES = ["processed", "partially_processed", "failed", "empty_content", "requires_manual_review"]
 
 S = {"bsonType": "string"}
 S_NULL = {"bsonType": ["string", "null"]}
@@ -113,5 +114,45 @@ COLLECTIONS = {
             "details": {"bsonType": ["object", "null"]}, "created_at": S,
         }),
         "indexes": [_ix("id", unique=True), _ix("-created_at"), _ix("actor_user_id"), _ix("target_type", "target_id")],
+    },
+    "processed_content": {
+        "validator": _schema(["id", "scheme_id", "source_content_id", "source_content_version", "status", "processed_at"], {
+            "id": S, "scheme_id": S, "source_content_id": S, "source_content_version": INT, "source_url": S_NULL,
+            "status": {"enum": PROCESSING_STATUSES}, "groups": {"bsonType": "object"}, "sections": {"bsonType": "array"},
+            "quality": {"bsonType": "object"}, "processed_at": S,
+        }),
+        "indexes": [_ix("id", unique=True), _ix("scheme_id", "source_content_version", unique=True), _ix("scheme_id", "-processed_at")],
+    },
+    "document_pages": {
+        "validator": _schema(["id", "document_id", "scheme_id", "page_number", "extraction_version", "has_text", "extracted_at"], {
+            "id": S, "document_id": S, "scheme_id": S, "page_number": INT, "extraction_version": INT,
+            "text": S_NULL, "char_count": INT_NULL, "has_text": {"bsonType": "bool"}, "extracted_at": S,
+        }),
+        "indexes": [_ix("id", unique=True), _ix("document_id", "extraction_version", "page_number", unique=True), _ix("scheme_id")],
+    },
+    "candidate_conditions": {
+        "validator": _schema(["id", "scheme_id", "extraction_run_id", "quotation_verified", "created_at"], {
+            "id": S, "scheme_id": S, "extraction_run_id": S, "extraction_version": INT_NULL, "source_type": S_NULL,
+            "source_url": S_NULL, "page_number": INT_NULL, "section_heading": S_NULL, "quotation": S_NULL,
+            "quotation_verified": {"bsonType": "bool"}, "created_at": S,
+        }),
+        "indexes": [_ix("id", unique=True), _ix("scheme_id", "extraction_version"), _ix("extraction_run_id")],
+    },
+    "unmapped_conditions": {
+        "validator": _schema(["id", "scheme_id", "extraction_run_id", "reason", "status", "created_at"], {
+            "id": S, "scheme_id": S, "extraction_run_id": S, "extraction_version": INT_NULL, "reason": S,
+            "status": {"enum": ["open", "resolved"]}, "quotation": S_NULL, "source_url": S_NULL, "page_number": INT_NULL,
+            "created_at": S,
+        }),
+        "indexes": [_ix("id", unique=True), _ix("scheme_id", "status"), _ix("extraction_run_id")],
+    },
+    "extraction_runs": {
+        "validator": _schema(["id", "scheme_id", "kind", "status", "started_at"], {
+            "id": S, "scheme_id": S, "kind": {"enum": ["content_processing", "rule_extraction"]},
+            "status": {"enum": ["running", "completed", "completed_with_issues", "failed"]}, "triggered_by": S_NULL,
+            "llm_calls": {"bsonType": "array"}, "events": {"bsonType": "array"}, "error": S_NULL,
+            "started_at": S, "finished_at": S_NULL,
+        }),
+        "indexes": [_ix("id", unique=True), _ix("scheme_id", "kind", "-started_at"), _ix("status")],
     },
 }

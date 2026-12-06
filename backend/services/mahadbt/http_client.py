@@ -28,6 +28,7 @@ class FetchResult:
     status_code: Optional[int] = None
     content_type: Optional[str] = None
     text: str = ""
+    content: bytes = b""
     error: Optional[str] = None
     attempts: int = 0
     login_required: bool = False
@@ -142,6 +143,7 @@ class PoliteFetcher:
             result.final_url = final
             result.content_type = resp.headers.get("content-type")
             result.text = resp.text if "html" in (result.content_type or "") or "text" in (result.content_type or "") else ""
+            result.content = resp.content if resp.status_code == 200 else b""
             if resp.status_code in RETRYABLE_STATUS:
                 result.error, result.retryable = f"http_{resp.status_code}", True
                 if resp.status_code == 429:
