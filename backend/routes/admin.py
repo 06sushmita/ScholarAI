@@ -1,0 +1,106 @@
+"""Admin-only monitoring of discovery and Details extraction."""
+import asyncio
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from db_schema import SCHEME_STATUSES
+from routes.deps import get_db, require_role
+from routes.schemes import scheme_filter
+from services.mahadbt.discovery import DiscoveryBusy, DiscoveryService
+from utils.common import audit, now_iso
+
+router = APIRouter(prefix="/api/admin", tags=["admin"])
+admin_only = require_role("admin")
+_tasks: set = set()
+
+
+def _service(request: Request) -> DiscoveryService:
+    factory = getattr(request.app.state, "discovery_factory", None)
+    return factory(get_db(request)) if factory else DiscoveryService(get_db(request), request.app.state.settings)
+
+
+def _spawn(coro):
+    task = asyncio.create_task(coro)
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+
+class ReviewIn(BaseModel):
+    note: str = Field(..., min_length=1, max_length=1000)
+
+
+@router.get("/schemes")
+async def admin_schemes(request: Request, _: dict = Depends(admin_only), q: Optional[str] = Query(None, max_length=100),
+                        status: Optional[str] = Query(None, pattern="^(" + "|".join(SCHEME_STATUSES) + ")$"),
+                        review_status: Optional[str] = Query(None, pattern="^(none|pending_review|reviewed)$"),
+                        page: int = Query(1, ge=1, le=1000), page_size: int = Query(50, ge=1, le=200)):
+    db = get_db(request)
+    query = scheme_filter(status, None, q)
+    if review_status:
+        query["review_status"] = review_status
+    total = await db.scholarships.count_documents(query)
+    items = await db.scholarships.find(query, {"_id": 0}).sort("updated_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+
+@router.get("/discovery-logs")
+async def discovery_logs(request: Request, _: dict = Depends(admin_only), limit: int = Query(20, ge=1, le=100)):
+    logs = await get_db(request).discovery_logs.find({}, {"_id": 0}).sort("started_at", -1).limit(limit).to_list(limit)
+    return {"items": logs}
+
+
+@router.get("/extraction-status")
+async def extraction_status(request: Request, _: dict = Depends(admin_only)):
+    db = get_db(request)
+    counts = {s: 0 for s in SCHEME_STATUSES}
+    async for row in db.scholarships.aggregate([{"$group": {"_id": "$extraction_status", "n": {"$sum": 1}}}]):
+        counts[row["_id"]] = row["n"]
+    latest = await db.discovery_logs.find_one({}, {"_id": 0, "events": 0}, sort=[("started_at", -1)])
+    return {"total_schemes": sum(counts.values()), "by_status": counts,
+            "pending_review": await db.scholarships.count_documents({"review_status": "pending_review"}),
+            "documents_registered": await db.documents.count_documents({}),
+            "latest_run": latest, "portal": request.app.state.settings.mahadbt_base_url}
+
+
+@router.post("/discovery/run", status_code=202)
+async def run_discovery(request: Request, admin: dict = Depends(admin_only)):
+    svc = _service(request)
+    try:
+        run_id = await svc.start_run("manual", admin["user_id"])
+    except DiscoveryBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    await audit(get_db(request), admin["user_id"], "discovery.run_started", "discovery_run", run_id)
+    _spawn(svc.run_discovery(run_id))
+    return {"run_id": run_id, "status": "running"}
+
+
+@router.post("/schemes/{scheme_id}/retry", status_code=202)
+async def retry_scheme(scheme_id: str, request: Request, admin: dict = Depends(admin_only)):
+    db = get_db(request)
+    if not await db.scholarships.count_documents({"id": scheme_id}, limit=1):
+        raise HTTPException(status_code=404, detail="Scheme not found")
+    svc = _service(request)
+    try:
+        run_id = await svc.start_run("retry", admin["user_id"], scheme_id)
+    except DiscoveryBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    await audit(db, admin["user_id"], "scheme.retry_requested", "scholarship", scheme_id, {"run_id": run_id})
+    _spawn(svc.retry_scheme(run_id, scheme_id))
+    return {"run_id": run_id, "status": "running"}
+
+
+@router.post("/schemes/{scheme_id}/review")
+async def review_scheme(scheme_id: str, body: ReviewIn, request: Request, admin: dict = Depends(admin_only)):
+    db = get_db(request)
+    result = await db.scholarships.update_one({"id": scheme_id}, {"$set": {"review_status": "reviewed", "updated_at": now_iso()}})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Scheme not found")
+    await audit(db, admin["user_id"], "scheme.failure_reviewed", "scholarship", scheme_id, {"note": body.note})
+    return {"id": scheme_id, "review_status": "reviewed"}
+
+
+@router.get("/audit-logs")
+async def audit_logs(request: Request, _: dict = Depends(admin_only), limit: int = Query(50, ge=1, le=200)):
+    return {"items": await get_db(request).audit_logs.find({}, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)}

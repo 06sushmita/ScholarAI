@@ -32,6 +32,12 @@ class Settings:
     llm_timeout_seconds: float
     db_timeout_ms: int
     log_level: str
+    admin_emails: frozenset = frozenset()
+    mahadbt_base_url: str = "https://mahadbt2.maharashtra.gov.in"
+    mahadbt_listing_paths: tuple = ("/college-student",)
+    mahadbt_request_interval_seconds: float = 3.0
+    mahadbt_timeout_seconds: float = 20.0
+    mahadbt_max_retries: int = 2
 
     @property
     def llm_configured(self) -> bool:
@@ -47,6 +53,13 @@ def _positive_number(env: Mapping[str, str], name: str, default: str, cast):
     if value <= 0:
         raise ConfigError(f"{name} must be greater than zero")
     return value
+
+
+def _non_negative_int(env: Mapping[str, str], name: str, default: str) -> int:
+    raw = (env.get(name) or default).strip()
+    if not raw.isdigit():
+        raise ConfigError(f"{name} must be a non-negative integer")
+    return int(raw)
 
 
 def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
@@ -77,6 +90,12 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         llm_timeout_seconds=_positive_number(env, "LLM_TIMEOUT_SECONDS", "60", float),
         db_timeout_ms=_positive_number(env, "DB_TIMEOUT_MS", "3000", int),
         log_level=log_level,
+        admin_emails=frozenset(e.strip().lower() for e in (env.get("ADMIN_EMAIL") or "").split(",") if e.strip()),
+        mahadbt_base_url=(env.get("MAHADBT_BASE_URL") or "https://mahadbt2.maharashtra.gov.in").strip().rstrip("/"),
+        mahadbt_listing_paths=tuple(p.strip() for p in (env.get("MAHADBT_LISTING_PATHS") or "/college-student").split(",") if p.strip()),
+        mahadbt_request_interval_seconds=_positive_number(env, "MAHADBT_REQUEST_INTERVAL_SECONDS", "3", float),
+        mahadbt_timeout_seconds=_positive_number(env, "MAHADBT_TIMEOUT_SECONDS", "20", float),
+        mahadbt_max_retries=_non_negative_int(env, "MAHADBT_MAX_RETRIES", "2"),
     )
 
 

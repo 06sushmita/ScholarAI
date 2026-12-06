@@ -7,11 +7,11 @@ from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 from pymongo import IndexModel
 
 from config import Settings
+from db_schema import COLLECTIONS
 
 logger = logging.getLogger("app.database")
 
-# One entry per collection; later phases register their indexes here.
-INDEXES: dict[str, list[IndexModel]] = {}
+INDEXES: dict[str, list[IndexModel]] = {name: spec["indexes"] for name, spec in COLLECTIONS.items()}
 
 
 class Database:
@@ -45,7 +45,19 @@ class Database:
             return {"ok": False, "latency_ms": None, "error": type(exc).__name__}
         return {"ok": True, "latency_ms": round((time.perf_counter() - start) * 1000, 2), "error": None}
 
+    async def ensure_validators(self) -> None:
+        existing = set(await self.db.list_collection_names())
+        for name, spec in COLLECTIONS.items():
+            try:
+                if name in existing:
+                    await self.db.command({"collMod": name, "validator": spec["validator"], "validationLevel": "strict", "validationAction": "error"})
+                else:
+                    await self.db.create_collection(name, validator=spec["validator"], validationLevel="strict", validationAction="error")
+            except Exception as exc:
+                logger.error("Validator setup failed", extra={"collection": name, "error_type": type(exc).__name__})
+
     async def ensure_indexes(self) -> None:
+        await self.ensure_validators()
         for collection, models in INDEXES.items():
             for model in models:
                 try:

@@ -34,3 +34,6 @@ def make_settings():
 @pytest.fixture
 def real_settings():
     return load_settings(os.environ)
+
+
+from tests.phase1_helpers import app_client, phase1_settings  # noqa: E402,F401

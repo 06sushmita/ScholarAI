@@ -1,23 +1,44 @@
 import "@/App.css";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
+import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
+import { AuthBridge } from "@/hooks/useMe";
+import { RequireAuth } from "@/components/auth/RequireAuth";
 import MainLayout from "@/layouts/MainLayout";
 import LandingPage from "@/pages/LandingPage";
 import SystemStatusPage from "@/pages/SystemStatusPage";
 import SourcePolicyPage from "@/pages/SourcePolicyPage";
 import NotFoundPage from "@/pages/NotFoundPage";
+import { SignInPage, SignUpPage } from "@/pages/AuthPages";
+import ProfilePage from "@/pages/ProfilePage";
+import SchemesPage from "@/pages/SchemesPage";
+import SchemeDetailPage from "@/pages/SchemeDetailPage";
+import AdminSchemesPage from "@/pages/admin/AdminSchemesPage";
+import AdminExtractionPage from "@/pages/admin/AdminExtractionPage";
+import AdminUsersPage from "@/pages/admin/AdminUsersPage";
 
 function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route element={<MainLayout />}>
-          <Route index element={<LandingPage />} />
-          <Route path="status" element={<SystemStatusPage />} />
-          <Route path="policy" element={<SourcePolicyPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-      </Routes>
+      <ClerkAuthProvider>
+        <AuthBridge />
+        <Routes>
+          <Route element={<MainLayout />}>
+            <Route index element={<LandingPage />} />
+            <Route path="status" element={<SystemStatusPage />} />
+            <Route path="policy" element={<SourcePolicyPage />} />
+            <Route path="sign-in/*" element={<SignInPage />} />
+            <Route path="sign-up/*" element={<SignUpPage />} />
+            <Route path="schemes" element={<SchemesPage />} />
+            <Route path="schemes/:schemeId" element={<SchemeDetailPage />} />
+            <Route path="profile" element={<RequireAuth role="student"><ProfilePage /></RequireAuth>} />
+            <Route path="admin/schemes" element={<RequireAuth role="admin"><AdminSchemesPage /></RequireAuth>} />
+            <Route path="admin/extraction" element={<RequireAuth role="admin"><AdminExtractionPage /></RequireAuth>} />
+            <Route path="admin/users" element={<RequireAuth role="admin"><AdminUsersPage /></RequireAuth>} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </ClerkAuthProvider>
       <Toaster position="top-right" />
     </BrowserRouter>
   );

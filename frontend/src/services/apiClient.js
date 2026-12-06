@@ -8,11 +8,23 @@ export const apiClient = axios.create({
   headers: { "Content-Type": "application/json" },
 });
 
+let tokenGetter = null;
+export const setAuthTokenGetter = (fn) => {
+  tokenGetter = fn;
+};
+
+apiClient.interceptors.request.use(async (config) => {
+  const token = tokenGetter ? await tokenGetter() : null;
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+
 // Turns any axios error into { httpStatus, message, data } for UI states.
 export const normalizeError = (error) => {
   if (error?.response) {
     const data = error.response.data;
-    const message = data?.error?.message || data?.error || `Request failed (${error.response.status})`;
+    const detail = data?.error?.details?.map((d) => `${d.loc?.slice(-1)[0]}: ${d.msg}`).join("; ");
+    const message = detail || data?.error?.message || data?.error || `Request failed (${error.response.status})`;
     return { httpStatus: error.response.status, message: String(message), data };
   }
   if (error?.code === "ECONNABORTED") {

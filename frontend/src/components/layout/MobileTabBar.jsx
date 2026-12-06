@@ -1,27 +1,24 @@
 import { NavLink } from "react-router-dom";
-import { Activity, Home, ShieldCheck } from "lucide-react";
-import { NAV_ITEMS } from "@/components/layout/SiteHeader";
+import { Activity, BookOpen, Home, ListChecks, ShieldCheck, User, Users, Gauge } from "lucide-react";
+import { useNavItems } from "@/components/layout/SiteHeader";
 
-const ICONS = { "/": Home, "/policy": ShieldCheck, "/status": Activity };
+const ICONS = { overview: Home, schemes: BookOpen, policy: ShieldCheck, status: Activity, profile: User,
+  "admin-schemes": ListChecks, "admin-extraction": Gauge, "admin-users": Users };
 
-export const MobileTabBar = () => (
-  <nav aria-label="Mobile" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t bg-white md:hidden">
-    {NAV_ITEMS.map(({ to, label, end, mobileTestId }) => {
-      const Icon = ICONS[to];
-      return (
-        <NavLink
-          key={to}
-          to={to}
-          end={end}
-          data-testid={mobileTestId}
-          className={({ isActive }) =>
-            `flex min-h-[56px] flex-col items-center justify-center gap-1 text-xs font-medium ${isActive ? "text-primary" : "text-muted-foreground"}`
-          }
-        >
-          <Icon className="h-5 w-5" aria-hidden="true" />
-          {label}
-        </NavLink>
-      );
-    })}
-  </nav>
-);
+export const MobileTabBar = () => {
+  const items = useNavItems();
+  return (
+    <nav aria-label="Mobile" className="fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t bg-white lg:hidden">
+      {items.map(({ to, label, end, key }) => {
+        const Icon = ICONS[key];
+        return (
+          <NavLink key={key} to={to} end={end} data-testid={`nav-mobile-${key}-tab`}
+            className={({ isActive }) => `flex min-h-[56px] min-w-[76px] flex-1 flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium ${isActive ? "text-primary" : "text-muted-foreground"}`}>
+            <Icon className="h-5 w-5" aria-hidden="true" />
+            <span className="whitespace-nowrap">{label}</span>
+          </NavLink>
+        );
+      })}
+    </nav>
+  );
+};
