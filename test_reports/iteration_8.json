@@ -1,0 +1,32 @@
+{
+  "summary": "Short frontend run, signed in as admin with a Clerk ticket. Scheme names no longer carry '[SAMPLE]' (API and UI), there is no 'Sample development data' badge anywhere (rule-sample-badge count is 0), and /schemes shows exactly one demo-data-notice. The /schemes list, scheme detail, /admin, /admin/schemes, /admin/rules, rule detail, /admin/eligibility, /admin/processing and /admin/discovery all load with no errors. BUT the word 'Sample' is still on screen in every department name ('Sample Divyang Welfare Department', 'Sample Agriculture Department', and so on). It shows on /schemes, scheme detail, /admin/schemes, /admin/rules and rule detail, so the user's request is only partly done. Discovery renders and shows the expected robots.txt ConnectTimeout (geo-block, not a bug).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/schemes", "issue": "Names are clean, but 'department' still has the 'Sample ' prefix for all 7 departments. The source is backend/scripts/phase3_sample_data.py, where every spec['dept'] starts with 'Sample ...', and that value is stored in db.scholarships.department."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Scheme list, scheme detail subtitle, admin schemes, admin rules table, rule detail subtitle", "issue": "Department text shows 'Sample X Department'. The user asked for 'Sample' to be removed everywhere.", "selector": "body text, e.g. 'Divyang · Sample Divyang Welfare Department'", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Rule detail / evidence", "issues": ["The source URL 'https://sample.invalid/mahadbt/...' is shown as 'Official source'. It still says 'sample' and is a broken link.", "In the seed, the PDF snippet texts ('Sample guideline document for testing.', 'Sample tuition fee guideline...', 'Sample widow pension guideline cover page.') and the document title 'Scheme guidelines (sample)' can show in the Documents tab or evidence."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Remove the 'Sample ' prefix from department names: update the dept values in scripts/phase3_sample_data.py, and run a targeted update on existing db.scholarships rows (and any denormalised department fields on rules or eligibility results) where data_provenance='sample'.",
+    "Optional: rename the PDF snippet texts and the 'Scheme guidelines (sample)' title, and decide whether the sample.invalid URLs should show as 'Official source'."
+  ],
+  "critical_code_review_comments": [
+    "The ProvenanceBadge 'sample' entry in PROVENANCE is now dead code because the component returns null for it. The AdminEligibilityPage and AdminRuleDetailPage call sites could be removed."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (only GET /api/schemes checked: names clean)", "frontend": "80% (badge removal, notice and regressions pass; department 'Sample' text remains)"},
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Sign in via /sign-in?__clerk_ticket=<ticket from scripts/clerk_test_users.py --tickets>. All 12 schemes have data_provenance=sample. Discovery fails with robots.txt ConnectTimeout until MAHADBT_PROXY_URL is set; proxy support is untested."
+}
