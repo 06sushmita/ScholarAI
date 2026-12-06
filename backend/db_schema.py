@@ -165,3 +165,49 @@ COLLECTIONS = {
         "indexes": [_ix("id", unique=True), _ix("scheme_id", "kind", "-started_at"), _ix("status")],
     },
 }
+
+# ---------- Phase 3: rule verification + deterministic eligibility ----------
+from services.verification.service import RULE_STATUSES as VERIFIED_RULE_STATUSES  # noqa: E402
+
+OBJ = {"bsonType": "object"}
+OBJ_NULL = {"bsonType": ["object", "null"]}
+COLLECTIONS.update({
+    "eligibility_rules": {
+        "validator": _schema(["id", "rule_key", "version", "scheme_id", "status", "condition", "evidence", "scheme_snapshot", "created_at"], {
+            "id": S, "rule_key": S, "version": INT, "is_head": {"bsonType": "bool"}, "scheme_id": S, "status": {"enum": VERIFIED_RULE_STATUSES},
+            "condition": OBJ, "evidence": OBJ, "scheme_snapshot": OBJ, "origin": OBJ_NULL, "gates": {"bsonType": "array"},
+            "approval": OBJ_NULL, "created_at": S, "updated_at": S_NULL,
+        }),
+        "indexes": [_ix("id", unique=True), _ix("rule_key", "version", unique=True), _ix("scheme_id", "status"), _ix("scheme_id", "is_head"),
+                    _ix("status"), _ix("scheme_snapshot.category", "status"), _ix("origin.draft_set_id", "origin.draft_rule_id"),
+                    _ix("evidence.source_content_version")],
+    },
+    "rule_audit": {
+        "validator": _schema(["id", "rule_id", "rule_key", "scheme_id", "action", "at"], {
+            "id": S, "rule_id": S, "rule_key": S, "scheme_id": S, "version": INT_NULL, "action": S, "from_status": S_NULL, "to_status": S_NULL,
+            "actor": S_NULL, "note": S_NULL, "at": S,
+        }),
+        "indexes": [_ix("id", unique=True), _ix("rule_key", "-at"), _ix("rule_id"), _ix("scheme_id", "-at")],
+    },
+    "rule_conflicts": {
+        "validator": _schema(["id", "scheme_id", "rule_keys", "rule_ids", "status", "created_at"], {
+            "id": S, "scheme_id": S, "rule_keys": {"bsonType": "array"}, "rule_ids": {"bsonType": "array"},
+            "status": {"enum": ["open", "resolved", "dismissed", "stale"]}, "kind": S_NULL, "created_at": S,
+        }),
+        "indexes": [_ix("id", unique=True), _ix("scheme_id", "status"), _ix("rule_keys", "status")],
+    },
+    "beneficiary_profiles": {
+        "validator": _schema(["id", "label", "beneficiary_type", "attributes", "created_at"], {
+            "id": S, "label": S, "beneficiary_type": S, "attributes": OBJ, "data_provenance": S_NULL, "created_by": S_NULL,
+            "created_at": S, "archived_at": S_NULL,
+        }),
+        "indexes": [_ix("id", unique=True), _ix("-created_at"), _ix("archived_at")],
+    },
+    "eligibility_evaluations": {
+        "validator": _schema(["id", "created_by", "attributes_snapshot", "as_of", "results", "result_hash", "engine_version", "created_at"], {
+            "id": S, "created_by": S, "profile_id": S_NULL, "attributes_snapshot": OBJ, "as_of": S, "results": {"bsonType": "array"},
+            "result_hash": S, "engine_version": S, "created_at": S,
+        }),
+        "indexes": [_ix("id", unique=True), _ix("-created_at"), _ix("profile_id")],
+    },
+})

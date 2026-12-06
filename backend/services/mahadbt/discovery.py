@@ -320,9 +320,23 @@ class DiscoveryService:
         if method == "browser" and urlparse(final or "").path and final != scheme.get("listing_url"):
             extra["details_url"] = final
         await self._set_status(sid, parsed.status, None, None, extra)
+        if scheme.get("latest_content_version") and scheme["latest_content_version"] != version:
+            await self._reconcile_rules(run_id, sid, scheme["latest_content_version"], version)
         await self._event(run_id, "info", "details_extracted", scheme_id=sid, category=scheme.get("category"), status=parsed.status,
                           version=version, method=method, sections=len(parsed.sections), documents=docs, gr_links_excluded=parsed.gr_links_excluded)
         return {"status": parsed.status, "documents": docs, "document_status": doc_status}
+
+    async def _reconcile_rules(self, run_id, scheme_id, old_version, new_version):
+        """Details content changed: pause affected rules and create re-verification versions (never silently overwrite)."""
+        from services.verification.service import RuleService
+        try:
+            out = await RuleService(self.db).reconcile_versions(scheme_id, None)
+            await self._event(run_id, "warning" if out["paused"] or out["reverification_versions"] else "info", "rules_reconciled_for_new_version",
+                              scheme_id=scheme_id, old_version=old_version, new_version=new_version,
+                              paused=len(out["paused"]), reverification_versions=len(out["reverification_versions"]))
+        except Exception as exc:  # never break extraction; the engine also pauses mismatched rules at evaluation time
+            logger.exception("Rule reconciliation failed", extra={"scheme_id": scheme_id})
+            await self._event(run_id, "error", "rules_reconcile_failed", scheme_id=scheme_id, error=type(exc).__name__)
 
     async def _store_content(self, scheme_id, record, parsed, method="http") -> int:
         content_hash = sha256(parsed.full_text)

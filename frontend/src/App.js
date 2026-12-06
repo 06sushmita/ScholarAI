@@ -18,6 +18,9 @@ import AdminExtractionPage from "@/pages/admin/AdminExtractionPage";
 import AdminUsersPage from "@/pages/admin/AdminUsersPage";
 import AdminProcessingPage from "@/pages/admin/AdminProcessingPage";
 import AdminSchemeReviewPage from "@/pages/admin/AdminSchemeReviewPage";
+import AdminRulesPage from "@/pages/admin/AdminRulesPage";
+import AdminRuleDetailPage from "@/pages/admin/AdminRuleDetailPage";
+import AdminEligibilityPage from "@/pages/admin/AdminEligibilityPage";
 
 function App() {
   return (
@@ -38,6 +41,9 @@ function App() {
             <Route path="admin/extraction" element={<RequireAuth role="admin"><AdminExtractionPage /></RequireAuth>} />
             <Route path="admin/processing" element={<RequireAuth role="admin"><AdminProcessingPage /></RequireAuth>} />
             <Route path="admin/processing/:schemeId" element={<RequireAuth role="admin"><AdminSchemeReviewPage /></RequireAuth>} />
+            <Route path="admin/rules" element={<RequireAuth role="admin"><AdminRulesPage /></RequireAuth>} />
+            <Route path="admin/rules/:ruleId" element={<RequireAuth role="admin"><AdminRuleDetailPage /></RequireAuth>} />
+            <Route path="admin/eligibility" element={<RequireAuth role="admin"><AdminEligibilityPage /></RequireAuth>} />
             <Route path="admin/users" element={<RequireAuth role="admin"><AdminUsersPage /></RequireAuth>} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

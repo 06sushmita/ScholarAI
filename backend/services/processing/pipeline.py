@@ -8,17 +8,14 @@ import re
 
 import llm as llm_module
 from config import Settings
+from services.eligibility.attributes import ALL_ATTRIBUTE_NAMES
 from services.mahadbt.http_client import PoliteFetcher, RobotsUnavailable
 from services.processing.content import document_quality, extract_pdf, process_details
 from utils.common import new_id, normalize_text, now_iso, sha256
 from utils.source_policy import is_gr_link
 
 logger = logging.getLogger("app.processing")
-PROFILE_ATTRIBUTES = ["date_of_birth", "age", "gender", "state", "district", "taluka", "category", "subcategory", "religion",
-                      "annual_family_income", "domicile_maharashtra", "education_level", "course", "institution", "university",
-                      "admission_year", "academic_year", "current_year_of_study", "admission_type", "previous_exam_percentage",
-                      "gap_years", "disability", "disability_percentage", "hostel_resident", "attendance_percentage",
-                      "family_condition", "employment_status", "required_document", "renewal", "other"]
+PROFILE_ATTRIBUTES = list(ALL_ATTRIBUTE_NAMES)  # student AND non-student beneficiary attributes (Phase 3 registry)
 MAX_SOURCE_CHARS = 60_000
 INCLUSIVE_WORDS = re.compile(r"\b(up ?to|not exceeding|not more than|maximum|at most|at least|minimum|not less than|or less|or more)\b", re.I)
 STRICT_WORDS = re.compile(r"\b(below|less than|under|lower than|more than|above|greater than|exceeding)\b|पेक्षा\s+कमी", re.I)

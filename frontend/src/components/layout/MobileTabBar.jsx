@@ -1,9 +1,10 @@
 import { NavLink } from "react-router-dom";
-import { Activity, BookOpen, Home, ListChecks, ShieldCheck, User, Users, Gauge, FileSearch } from "lucide-react";
+import { Activity, BookOpen, Home, ListChecks, ShieldCheck, User, Users, Gauge, FileSearch, ShieldQuestion, Scale } from "lucide-react";
 import { useNavItems } from "@/components/layout/SiteHeader";
 
 const ICONS = { overview: Home, schemes: BookOpen, policy: ShieldCheck, status: Activity, profile: User,
-  "admin-schemes": ListChecks, "admin-extraction": Gauge, "admin-users": Users, "admin-processing": FileSearch };
+  "admin-schemes": ListChecks, "admin-extraction": Gauge, "admin-users": Users, "admin-processing": FileSearch,
+  "admin-rules": ShieldQuestion, "admin-eligibility": Scale };
 
 export const MobileTabBar = () => {
   const items = useNavItems();

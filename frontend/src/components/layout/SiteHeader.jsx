@@ -18,6 +18,8 @@ const ROLE_ITEMS = {
     { to: "/admin/schemes", label: "Scheme monitor", key: "admin-schemes" },
     { to: "/admin/extraction", label: "Extraction", key: "admin-extraction" },
     { to: "/admin/processing", label: "Rule drafts", key: "admin-processing" },
+    { to: "/admin/rules", label: "Rules", key: "admin-rules" },
+    { to: "/admin/eligibility", label: "Eligibility", key: "admin-eligibility" },
     { to: "/admin/users", label: "Users", key: "admin-users" },
   ],
 };
@@ -28,7 +30,7 @@ export const useNavItems = () => {
 };
 
 const linkClass = ({ isActive }) =>
-  `whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors duration-150 ${
+  `whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium transition-colors duration-150 ${
     isActive ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"
   }`;
 
@@ -47,7 +49,7 @@ export const SiteHeader = () => {
             <span className="block text-xs text-muted-foreground">Eligibility Assistant</span>
           </span>
         </Link>
-        <nav aria-label="Primary" className="hidden items-center gap-1 overflow-x-auto lg:flex">
+        <nav aria-label="Primary" className="hidden items-center gap-0.5 overflow-x-auto lg:flex">
           {items.map((item) => (
             <NavLink key={item.key} to={item.to} end={item.end} className={linkClass} data-testid={`nav-${item.key}-link`}>
               {item.label}
