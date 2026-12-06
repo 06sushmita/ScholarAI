@@ -48,7 +48,8 @@ COLLEGE_1 = f"""<html><body><h3>Test Higher Education Directorate</h3>{FILLER}
 <ul class="pagination"><li><a href="/college-student?page=2">Next</a></li></ul></body></html>"""
 
 COLLEGE_2 = f"""<html><body><h3>Test Higher Education Directorate</h3>{FILLER}
-<div class="card"><h4>Test College Scheme Three</h4><a href="/college/three/details">Details</a></div></body></html>"""
+<div class="card"><h4>Test College Scheme Three</h4><a href="/college/three/details">Details</a></div>
+<div class="card"><h4>Test College Scheme Four</h4><button onclick="document.body.insertAdjacentHTML('beforeend', '&lt;div role=&quot;dialog&quot; class=&quot;modal show&quot;&gt;&lt;h2&gt;Test College Scheme Four&lt;/h2&gt;&lt;h3&gt;Eligibility&lt;/h3&gt;&lt;p&gt;SIMULATED MARKER-C4 text long enough for the parser to keep it as extracted content.&lt;/p&gt;&lt;/div&gt;')">Details</button></div></body></html>"""
 
 FARMER = """<html><body><div id="app">Loading schemes…</div><script>
 function openD(k){ window.location.href = '/farmer/details?key=' + k; }

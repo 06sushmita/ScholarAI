@@ -85,7 +85,7 @@ class DiscoveryService:
     async def run_discovery(self, run_id: str) -> dict:
         summary = {"categories_discovered": 0, "categories_processed": 0, "listing_pages": 0, "schemes_found": 0, "new_schemes": 0,
                    "extracted": 0, "partially_extracted": 0, "failed": 0, "inaccessible": 0, "documents_registered": 0,
-                   "no_linked_documents": 0, "browser_renders": 0, "gr_links_ignored": 0}
+                   "no_linked_documents": 0, "browser_renders": 0, "gr_links_ignored": 0, "listing_errors": 0}
         async with _run_lock:
             browser = None
             try:
@@ -115,7 +115,7 @@ class DiscoveryService:
                 if browser is not None:
                     summary["browser_renders"] = browser.renders
                     await browser.close()
-        errors = summary["failed"] + summary["inaccessible"]
+        errors = summary["failed"] + summary["inaccessible"] + summary["listing_errors"]
         if summary["listing_pages"] == 0:
             await self._finish(run_id, "failed", summary, "No category listing page could be retrieved")
         else:
@@ -158,14 +158,16 @@ class DiscoveryService:
         except BrowserUnavailable as exc:
             return RenderResult(url=url, error=str(exc))
 
-    async def _listing_pages(self, fetcher, browser, run_id, cat) -> list[dict]:
+    async def _listing_pages(self, fetcher, browser, run_id, cat, summary_errors=None) -> list[dict]:
         """Every listing page of a category: plain links first, browser for script-driven listings/pagination."""
+        summary_errors = [] if summary_errors is None else summary_errors
         pages, url, visited, js_next = [], cat["url"], set(), False
         while url and url not in visited and len(pages) < self.s.mahadbt_max_listing_pages:
             visited.add(url)
             res = await fetcher.fetch(url)
             await self._source_record(run_id, None, "listing_page", res, extra={"category_id": cat["id"], "page_number": len(pages) + 1})
             if not res.ok:
+                summary_errors.append(url)
                 await self._event(run_id, "error", "listing_unavailable", category=cat["name"], url=url, error=res.error,
                                   http_status=res.status_code, final_url=res.final_url, redirects=res.redirects)
                 break
@@ -180,6 +182,7 @@ class DiscoveryService:
         if js_next or (not pages and url is None):
             if browser is None:
                 if not pages:
+                    summary_errors.append(cat["url"])
                     await self._event(run_id, "warning", "listing_requires_browser_rendering", category=cat["name"], url=cat["url"])
                 return pages
             try:
@@ -187,6 +190,7 @@ class DiscoveryService:
             except BrowserUnavailable as exc:
                 rendered, err = [], str(exc)
             if err:
+                summary_errors.append(cat["url"])
                 await self._event(run_id, "error", "listing_render_failed", category=cat["name"], url=cat["url"], error=err)
             for i, r in enumerate(rendered, start=1):
                 await self._source_record(run_id, None, "listing_page", r, "browser", {"category_id": cat["id"], "page_number": i})
@@ -197,7 +201,9 @@ class DiscoveryService:
         return pages
 
     async def _process_category(self, fetcher, browser, run_id, cat, summary, seen_names):
-        pages = await self._listing_pages(fetcher, browser, run_id, cat)
+        errs: list = []
+        pages = await self._listing_pages(fetcher, browser, run_id, cat, errs)
+        summary["listing_errors"] += len(errs)
         summary["listing_pages"] += len(pages)
         summary["categories_processed"] += int(bool(pages))
         count = 0
@@ -228,7 +234,9 @@ class DiscoveryService:
         occurrences[base_key] = occurrences.get(base_key, 0) + 1
         key = base_key if occurrences[base_key] == 1 else sha256(f"{base_key}|{occurrences[base_key]}")  # identical entries stay separate
         access = ({"method": "link", "url": entry.details_url} if entry.details_url else
-                  {"method": "browser_click", "listing_url": page["url"], "page_no": page["page_no"], "control_index": entry.control_index})
+                  {"method": "browser_click", "listing_url": page["url"], "control_index": entry.control_index,
+                   # an http page URL already points at that page; only browser-paginated pages need Next clicks
+                   "page_no": page["page_no"] if page["method"] == "browser" else 1})
         set_fields = {"name": entry.name, "department": entry.department, "listing_category_label": entry.category,
                       "scheme_identifier": entry.scheme_identifier, "listing_url": page["url"], "listing_page": page["page_no"],
                       "details_access": access, "updated_at": now}

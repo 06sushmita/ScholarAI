@@ -218,10 +218,14 @@ def parse_categories(html: str, base_url: str) -> list[dict]:
 GENERIC_TITLE = re.compile(r"^(scheme\s+)?details?$|^तपशील$|^mahadbt|^scheme information$", re.I)
 
 
+SECTION_FIELDS = {"description", "objectives", "benefits", "eligibility_criteria", "income_limits", "required_documents",
+                  "application_conditions", "renewal_conditions", "important_dates"}
+
+
 def title_conflict(title: Optional[str], name: str, other_names: set, full_text: str = "") -> bool:
     """True when the Details page clearly belongs to a different scheme than the one whose button was opened."""
     t, n = normalize_text(title).casefold(), normalize_text(name).casefold()
-    if not t or GENERIC_TITLE.search(t) or t == n:
+    if not t or GENERIC_TITLE.search(t) or t == n or set(_classify(t)) & SECTION_FIELDS:  # a section heading such as "Eligibility" is not a scheme name
         return False
     if t in other_names:
         return True

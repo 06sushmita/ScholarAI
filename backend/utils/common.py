@@ -26,12 +26,13 @@ def sha256(text: str) -> str:
 
 def scheme_dedupe_key(name: str, department: Optional[str], category: Optional[str] = None,
                       identifier: Optional[str] = None, details_url: Optional[str] = None) -> str:
-    """A portal identifier or Details URL identifies a scheme; otherwise category + department + name."""
+    """Within a category, a portal identifier or Details URL identifies a scheme; otherwise department + name."""
+    cat = normalize_text(category).casefold()
     if identifier:
-        return sha256(f"id|{normalize_text(identifier).casefold()}")
+        return sha256(f"{cat}|id|{normalize_text(identifier).casefold()}")
     if details_url:
-        return sha256(f"url|{details_url.strip()}")
-    return sha256(f"{normalize_text(category).casefold()}|{normalize_text(name).casefold()}|{normalize_text(department).casefold()}")
+        return sha256(f"{cat}|url|{details_url.strip()}")
+    return sha256(f"{cat}|{normalize_text(name).casefold()}|{normalize_text(department).casefold()}")
 
 
 async def audit(db, actor_user_id: Optional[str], action: str, target_type: Optional[str] = None,

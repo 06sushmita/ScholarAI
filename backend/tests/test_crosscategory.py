@@ -81,9 +81,15 @@ class TestParsers:
         ("Test Divyang Aid", "Test Divyang Support", {"test divyang aid"}, True),
         ("Test Divyang Aid II", "Test Divyang Aid II", {"test divyang aid"}, False),
         ("Scheme Details", "Anything", set(), False),
-        ("Completely Different Programme", "Test Divyang Support", set(), True)])
+        ("Completely Different Programme", "Test Divyang Support", set(), True),
+        ("Eligibility Criteria", "Test Divyang Support", set(), False)])
     def test_title_conflict(self, title, name, others, conflict):
         assert title_conflict(title, name, others) is conflict
+
+    def test_same_identifier_in_two_categories_stays_separate(self):
+        from utils.common import scheme_dedupe_key
+        assert scheme_dedupe_key("A", None, "Farmer", "X-1") != scheme_dedupe_key("A", None, "Divyang", "X-1")
+        assert scheme_dedupe_key("A", None, "Farmer", None, "https://u") != scheme_dedupe_key("A", None, "Divyang", None, "https://u")
 
 
 @needs_browser
@@ -97,7 +103,7 @@ class TestCrossCategoryDiscovery:
         assert s["categories_discovered"] == 7 and s["categories_processed"] == 7, s
         schemes = {(x["category"], x["name"], x.get("scheme_identifier")): x for x in _schemes(db)}
         by = lambda cat, name, ident=None: schemes[(cat, name, ident)]  # noqa: E731
-        assert len(schemes) == 16
+        assert len(schemes) == 17
         # every category represented, each scheme tied to its own category and listing
         assert {k[0] for k in schemes} == {c["name"] for c in db.scheme_categories.find()}
         # same name in two categories -> two records with their own Details content
@@ -107,6 +113,9 @@ class TestCrossCategoryDiscovery:
         # pagination (link)
         c3 = by("College Student", "Test College Scheme Three")
         assert c3["listing_page"] == 2 and "MARKER-C3" in _content(db, c3["id"])["full_text"]
+        c4 = by("College Student", "Test College Scheme Four")  # script-only button on a link-paginated page 2
+        assert c4["details_access"]["page_no"] == 1 and c4["details_access"]["listing_url"].endswith("page=2")
+        assert c4["extraction_status"] == "extracted" and "MARKER-C4" in _content(db, c4["id"])["full_text"]
         # script-rendered listing + script-only Details buttons (navigation and modal) + script pagination
         for name, marker, page in [("Test Farmer Scheme One", "MARKER-F1", 1), ("Test Farmer Scheme Two", "MARKER-F2", 1),
                                    ("Test Farmer Scheme Three", "MARKER-F3", 2)]:
@@ -139,15 +148,15 @@ class TestCrossCategoryDiscovery:
         # dashboard
         dash = app_client.get("/api/admin/extraction-dashboard", headers=auth(ADMIN)).json()
         t = dash["totals"]
-        assert t["categories"] == 7 and t["total"] == 16 and t["failed"] == 3 and t["awaiting_retry"] == 2 and t["awaiting_review"] == 3
-        assert t["extracted"] + t["partially_extracted"] == 13 and t["no_linked_documents"] == 12
+        assert t["categories"] == 7 and t["total"] == 17 and t["failed"] == 3 and t["awaiting_retry"] == 2 and t["awaiting_review"] == 3
+        assert t["extracted"] + t["partially_extracted"] == 14 and t["no_linked_documents"] == 13
         farmer = next(c for c in dash["categories"] if c["name"] == "Farmer")
         assert farmer["counts"]["total"] == 3 and farmer["extraction_method"] == "browser" and farmer["page_count"] == 2
 
         # re-run: no duplicates, unchanged content keeps its version
         versions = {x["id"]: x["latest_content_version"] for x in _schemes(db)}
         _run(app_client)
-        assert len(_schemes(db)) == 16 and db.scheme_categories.count_documents({}) == 7
+        assert len(_schemes(db)) == 17 and db.scheme_categories.count_documents({}) == 7
         assert {x["id"]: x["latest_content_version"] for x in _schemes(db)} == versions
 
         # retry failed: busy page recovers, record reused, history kept
@@ -155,7 +164,7 @@ class TestCrossCategoryDiscovery:
         log = _run(app_client, "/api/admin/discovery/retry-failed")
         assert log["summary"]["retried"] == 2 and log["summary"]["extracted"] == 1
         busy2 = db.scholarships.find_one({"id": busy["id"]})
-        assert busy2["extraction_status"] == "extracted" and len(_schemes(db)) == 16
+        assert busy2["extraction_status"] == "extracted" and len(_schemes(db)) == 17
 
         # supplementary documents are optional; an inaccessible one is recorded, the scheme stays extracted
         transport = httpx.MockTransport(portal.handler)
@@ -176,7 +185,8 @@ class TestWithoutBrowser:
         app_client.app.state.discovery_factory = _factory(portal, app_client.app.state.settings, browser=False)
         log = _run(app_client)
         db = _sdb(app_client)
-        assert log["summary"]["categories_discovered"] == 7
+        assert log["summary"]["categories_discovered"] == 7 and log["summary"]["listing_errors"] == 1
+        assert log["status"] == "completed_with_errors"
         assert any(e["event"] == "listing_requires_browser_rendering" and e["category"] == "Farmer" for e in log["events"])
         assert db.scholarships.count_documents({"category": "Farmer"}) == 0
         fu = db.scholarships.find_one({"name": "Test Future Scheme"})
@@ -191,7 +201,7 @@ class TestWithoutBrowser:
         log = _run(app_client)
         assert any(e["event"] == "homepage_unavailable" for e in log["events"])
         cats = list(_sdb(app_client).scheme_categories.find({}, {"_id": 0}))
-        assert [c["source"] for c in cats] == ["configured"] and log["summary"]["schemes_found"] == 3
+        assert [c["source"] for c in cats] == ["configured"] and log["summary"]["schemes_found"] == 4
 
     def test_dashboard_admin_only(self, app_client):
         assert app_client.get("/api/admin/extraction-dashboard", headers=auth("user_student_a")).status_code == 403
