@@ -67,6 +67,10 @@ class BrowserRenderer:
         kwargs = {"headless": True, "args": ["--no-sandbox", "--disable-dev-shm-usage"]}
         if self._s.mahadbt_browser_path:
             kwargs["executable_path"] = self._s.mahadbt_browser_path
+        if self._s.mahadbt_proxy_url:
+            from urllib.parse import urlsplit
+            u = urlsplit(self._s.mahadbt_proxy_url)
+            kwargs["proxy"] = {"server": f"{u.scheme}://{u.hostname}:{u.port}", "username": u.username or "", "password": u.password or ""}
         self._browser = await self._pw.chromium.launch(**kwargs)
 
     async def close(self):

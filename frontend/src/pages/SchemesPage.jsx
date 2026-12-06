@@ -45,6 +45,8 @@ export default function SchemesPage() {
           {q || department || category ? "No schemes match these filters." : "No schemes have been collected yet. Discovery runs only within what MahaDBT 2.0 allows; see the admin extraction status for the latest attempt."}
         </div>
       )}
+      {data?.items?.some((s) => s.data_provenance === "sample") && (
+        <p className="mb-3 text-xs text-muted-foreground" data-testid="demo-data-notice">These schemes are demo data while the official MahaDBT 2.0 site can't be reached.</p>)}
       {data && data.total > 0 && (
         <ul className="divide-y rounded-lg border bg-white" data-testid="schemes-list">
           {data.items.map((s) => (

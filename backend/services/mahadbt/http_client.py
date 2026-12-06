@@ -64,7 +64,8 @@ class PoliteFetcher:
         self._client = httpx.AsyncClient(
             headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"},
             cookies={"GUEST_LANGUAGE_ID": "en_US"},
-            timeout=self._s.mahadbt_timeout_seconds, follow_redirects=False, transport=self._transport)
+            timeout=self._s.mahadbt_timeout_seconds, follow_redirects=False, transport=self._transport,
+            proxy=None if self._transport else self._s.mahadbt_proxy_url)
         return self
 
     async def __aexit__(self, *exc):

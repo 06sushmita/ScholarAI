@@ -1,6 +1,6 @@
 """SAMPLE DEVELOPMENT DATA for Phase 3 (clearly labelled, never real MahaDBT information).
 
-Every scheme name starts with "[SAMPLE]", data_provenance = "sample", and URLs use the reserved ".invalid" domain,
+data_provenance = "sample", and URLs use the reserved ".invalid" domain,
 so nothing here can be mistaken for live portal data. Several rules are deliberately flawed to exercise the gates.
 
 Usage: cd /app/backend && python -m scripts.phase3_sample_data      (idempotent seed into DB_NAME)
@@ -22,14 +22,14 @@ def R(name, attr, op, value, quote, section=ELIG, mandatory="mandatory", page=No
 
 
 SCHEMES = [
-    {"key": "school_girls", "category": CATEGORIES[0], "name": "[SAMPLE] Pre-Matric Scholarship for Girls", "dept": "Sample School Education Department",
+    {"key": "school_girls", "category": CATEGORIES[0], "name": "Pre-Matric Scholarship for Girls", "dept": "Sample School Education Department",
      "sections": [(ELIG, "The applicant must be a girl student studying in Class 5 to Class 10 in a recognised school. The applicant must be domiciled in Maharashtra. "
                          "Annual family income should not exceed Rs. 1,00,000 per annum."), ("Benefits", "Rs. 500 per month for 10 months.")],
      "pdf": None,
      "rules": [R("Girl student", "gender", "eq", "female", "The applicant must be a girl student studying in Class 5 to Class 10"),
                R("Maharashtra domicile", "domicile_maharashtra", "is_true", None, "The applicant must be domiciled in Maharashtra."),
                R("Income limit", "annual_family_income", "lte", 100000, "Annual family income should not exceed Rs. 1,00,000 per annum.", unit="INR", basis="annual")]},
-    {"key": "school_merit", "category": CATEGORIES[0], "name": "[SAMPLE] Merit Scholarship for Secondary Students", "dept": "Sample School Education Department",
+    {"key": "school_merit", "category": CATEGORIES[0], "name": "Merit Scholarship for Secondary Students", "dept": "Sample School Education Department",
      "sections": [(ELIG, "The student must have secured at least 60% marks in the previous annual examination. The student must belong to the Scheduled Caste category.")],
      "pdf": ["Sample guideline document for testing.", "Annual income of parents must be below Rs. 2.5 lakh per annum."],
      "rules": [R("Minimum marks", "previous_exam_percentage", "gte", 60, "The student must have secured at least 60% marks in the previous annual examination."),
@@ -37,7 +37,7 @@ SCHEMES = [
                R("Income (guideline PDF)", "annual_family_income", "lt", 250000, "Annual income of parents must be below Rs. 2.5 lakh per annum.", page=2),
                R("Minimum marks (wrong value)", "previous_exam_percentage", "gte", 50, "The student must have secured at least 60% marks in the previous annual examination.",
                  expect="REJECTED", note="incorrect numerical value")]},
-    {"key": "college_tuition", "category": CATEGORIES[1], "name": "[SAMPLE] Post-Matric Tuition Fee Scholarship", "dept": "Sample Social Justice Department",
+    {"key": "college_tuition", "category": CATEGORIES[1], "name": "Post-Matric Tuition Fee Scholarship", "dept": "Sample Social Justice Department",
      "sections": [(ELIG, "Annual family income must be below Rs. 2,50,000 per annum. The applicant must be admitted through the CAP process.")],
      "pdf": ["Sample tuition fee guideline for automated tests only.", "The annual family income limit is up to Rs. 3,00,000 per annum."],
      "rules": [R("Income limit", "annual_family_income", "lt", 250000, "Annual family income must be below Rs. 2,50,000 per annum.", expect="CONFLICT_DETECTED",
@@ -49,14 +49,14 @@ SCHEMES = [
                  expect="REJECTED", note="quotation not in source"),
                R("Income limit (guideline PDF)", "annual_family_income", "lte", 300000, "The annual family income limit is up to Rs. 3,00,000 per annum.", page=2,
                  expect="CONFLICT_DETECTED", note="Details vs PDF conflict")]},
-    {"key": "college_hostel", "category": CATEGORIES[1], "name": "[SAMPLE] Hostel Maintenance Allowance", "dept": "Sample Social Justice Department",
+    {"key": "college_hostel", "category": CATEGORIES[1], "name": "Hostel Maintenance Allowance", "dept": "Sample Social Justice Department",
      "sections": [(ELIG, "The student must reside in a government recognised hostel. The applicant must be domiciled in Maharashtra.")],
      "pdf": None,
      "rules": [R("Hostel resident", "hostel_resident", "is_true", None, "The student must reside in a government recognised hostel."),
                R("Maharashtra domicile", "domicile_maharashtra", "is_true", None, "The applicant must be domiciled in Maharashtra."),
                R("CAP admission (other scheme)", "admission_type", "eq", "cap", "The applicant must be admitted through the CAP process.",
                  expect="REJECTED", note="quotation belongs to a different scheme")]},
-    {"key": "farmer_irrigation", "category": CATEGORIES[2], "name": "[SAMPLE] Micro Irrigation Subsidy", "dept": "Sample Agriculture Department",
+    {"key": "farmer_irrigation", "category": CATEGORIES[2], "name": "Micro Irrigation Subsidy", "dept": "Sample Agriculture Department",
      "sections": [(ELIG, "The applicant must be a farmer holding a 7/12 land record in his own name. Land holding should be at most 5 hectares. "
                          "The applicant must not have availed this subsidy in the last 7 years.")],
      "pdf": None,
@@ -65,44 +65,44 @@ SCHEMES = [
                R("Land holding limit", "land_holding_hectares", "lte", 5, "Land holding should be at most 5 hectares.", unit="hectares"),
                R("Not availed in 7 years", "other", "exists", None, "The applicant must not have availed this subsidy in the last 7 years.",
                  expect="NEEDS_MANUAL_REVIEW", note="not deterministically evaluable")]},
-    {"key": "farmer_mech", "category": CATEGORIES[2], "name": "[SAMPLE] Farm Mechanisation Support", "dept": "Sample Agriculture Department",
+    {"key": "farmer_mech", "category": CATEGORIES[2], "name": "Farm Mechanisation Support", "dept": "Sample Agriculture Department",
      "sections": [(ELIG, "Only small and marginal farmers are eligible."), ("Land holding", "Land holding: up to 2 hectares of cultivable land.")],
      "pdf": None,
      "rules": [R("Small or marginal farmer", "farmer_category", "in", ["small", "marginal"], "Only small and marginal farmers are eligible."),
                R("Land holding limit", "land_holding_hectares", "lte", 2, "Land holding: up to 2 hectares of cultivable land.", section="Land holding", unit="hectares"),
                R("Land holding (wrong section)", "land_holding_hectares", "lte", 2, "Land holding: up to 2 hectares of cultivable land.", section=ELIG,
                  expect="REJECTED", note="incorrect section reference")]},
-    {"key": "pension_oldage", "category": CATEGORIES[3], "name": "[SAMPLE] Old Age Special Assistance Pension", "dept": "Sample Special Assistance Department",
+    {"key": "pension_oldage", "category": CATEGORIES[3], "name": "Old Age Special Assistance Pension", "dept": "Sample Special Assistance Department",
      "sections": [(ELIG, "The applicant must be 65 years of age or more. The applicant must not be receiving any other pension. "
                          "Annual family income must be below Rs. 21,000 per annum.")],
      "pdf": None,
      "rules": [R("Age 65+", "age", "gte", 65, "The applicant must be 65 years of age or more.", unit="years"),
                R("No other pension", "receives_other_pension", "is_false", None, "The applicant must not be receiving any other pension."),
                R("Income limit", "annual_family_income", "lt", 21000, "Annual family income must be below Rs. 21,000 per annum.", unit="INR", basis="annual")]},
-    {"key": "pension_widow", "category": CATEGORIES[3], "name": "[SAMPLE] Widow Pension Support", "dept": "Sample Special Assistance Department",
+    {"key": "pension_widow", "category": CATEGORIES[3], "name": "Widow Pension Support", "dept": "Sample Special Assistance Department",
      "sections": [(ELIG, "The applicant must be a widow. Age must be at least 18 years.")],
      "pdf": ["Sample widow pension guideline cover page.", "The applicant must be a widow residing in Maharashtra."],
      "rules": [R("Widow", "is_widow", "is_true", None, "The applicant must be a widow. Age must be at least 18 years."),
                R("Adult", "age", "gte", 18, "Age must be at least 18 years.", unit="years"),
                R("Widow (PDF, wrong page)", "is_widow", "is_true", None, "The applicant must be a widow residing in Maharashtra.", page=1,
                  expect="REJECTED", note="incorrect PDF page number")]},
-    {"key": "divyang_scholar", "category": CATEGORIES[4], "name": "[SAMPLE] Divyang Scholarship Assistance", "dept": "Sample Divyang Welfare Department",
+    {"key": "divyang_scholar", "category": CATEGORIES[4], "name": "Divyang Scholarship Assistance", "dept": "Sample Divyang Welfare Department",
      "sections": [(ELIG, "The applicant must have a disability of at least 40% certified by a competent authority. The applicant must hold a UDID card.")],
      "pdf": None,
      "rules": [R("Disability 40%+", "disability_percentage", "gte", 40, "The applicant must have a disability of at least 40% certified by a competent authority.", unit="percent"),
                R("UDID card", "has_udid_card", "is_true", None, "The applicant must hold a UDID card.")]},
-    {"key": "divyang_devices", "category": CATEGORIES[4], "name": "[SAMPLE] Assistive Devices Grant", "dept": "Sample Divyang Welfare Department",
+    {"key": "divyang_devices", "category": CATEGORIES[4], "name": "Assistive Devices Grant", "dept": "Sample Divyang Welfare Department",
      "sections": [(ELIG, "The applicant must have a disability of 40% or more. Family income should be up to Rs. 1.5 lakh.")],
      "pdf": None,
      "rules": [R("Disability 40%+", "disability_percentage", "gte", 40, "The applicant must have a disability of 40% or more.", unit="percent"),
                R("Income limit (period unclear)", "annual_family_income", "lte", 150000, "Family income should be up to Rs. 1.5 lakh.",
                  expect="NEEDS_MANUAL_REVIEW", note="income period not stated as annual")]},
-    {"key": "welfare_construction", "category": CATEGORIES[5], "name": "[SAMPLE] Construction Worker Education Assistance", "dept": "Sample Labour Department",
+    {"key": "welfare_construction", "category": CATEGORIES[5], "name": "Construction Worker Education Assistance", "dept": "Sample Labour Department",
      "sections": [(ELIG, "The applicant must be a registered construction worker. Registration must be at least 1 year old.")],
      "pdf": None,
      "rules": [R("Registered worker", "is_registered_construction_worker", "is_true", None, "The applicant must be a registered construction worker."),
                R("Registered 1+ year", "labour_registration_years", "gte", 1, "Registration must be at least 1 year old.", unit="years")]},
-    {"key": "welfare_women", "category": CATEGORIES[5], "name": "[SAMPLE] Single Women Self-Employment Support", "dept": "Sample Women and Child Development Department",
+    {"key": "welfare_women", "category": CATEGORIES[5], "name": "Single Women Self-Employment Support", "dept": "Sample Women and Child Development Department",
      "sections": [(ELIG, "The applicant must be a woman aged between 18 and 45 years. Applicants above 45 years of age are eligible for the special component.")],
      "pdf": None,
      "rules": [R("Woman", "gender", "eq", "female", "The applicant must be a woman aged between 18 and 45 years."),
@@ -122,7 +122,7 @@ async def build_sample(db, only=None) -> dict:
     for spec in SCHEMES:
         if only and spec["key"] not in only:
             continue
-        existing = await db.scholarships.find_one({"name": spec["name"], "data_provenance": "sample"}, {"_id": 0, "id": 1})
+        existing = await db.scholarships.find_one({"dedupe_key": sha256(f"sample|{spec['key']}")}, {"_id": 0, "id": 1})
         if existing:
             ids[spec["key"]] = existing["id"]
             continue
@@ -155,7 +155,7 @@ async def build_sample(db, only=None) -> dict:
         conditions = []
         for r in spec["rules"]:
             pdf = r["page"] is not None
-            conditions.append({"id": new_id(), "rule_name": r["name"], "description": f"SAMPLE rule: {r['name']}", "student_attribute": r["attr"],
+            conditions.append({"id": new_id(), "rule_name": r["name"], "description": r["name"], "student_attribute": r["attr"],
                                "operator": r["op"], "expected_value": r["value"], "data_type": None, "mandatory": r["mandatory"], "applicability": None,
                                "quotation": r["quote"], "source_type": "pdf" if pdf else "details_page",
                                "source_url": _pdf_url(spec["key"]) if pdf else url, "page_number": r["page"],
