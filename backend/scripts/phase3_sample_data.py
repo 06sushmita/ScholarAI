@@ -186,6 +186,23 @@ async def publish_new_details_version(db, scheme_id, sections) -> int:
     return version
 
 
+async def activate_demo_rules(db, svc, ids) -> dict:
+    """Demo only: approve and switch on every rule that passed all checks, so students see real outcomes."""
+    from services.verification.service import RuleError
+    actor = {"user_id": "system:demo-seed"}
+    done, skipped = 0, []
+    for rule in await db.eligibility_rules.find({"scheme_id": {"$in": list(ids.values())}, "is_head": True,
+                                                  "status": {"$in": ["VERIFIED", "ADMIN_APPROVED"]}}, {"_id": 0}).to_list(500):
+        try:
+            if rule["status"] == "VERIFIED":
+                await svc.approve(rule["id"], actor, note="Demo data: approved automatically")
+            await svc.activate(rule["id"], actor, note="Demo data: switched on automatically")
+            done += 1
+        except RuleError as exc:
+            skipped.append((rule["rule_name"], str(exc)))
+    return {"activated": done, "skipped": skipped}
+
+
 async def _main():
     from dotenv import load_dotenv
     from motor.motor_asyncio import AsyncIOMotorClient
@@ -203,6 +220,7 @@ async def _main():
     for sid in ids.values():
         if not await db.eligibility_rules.count_documents({"scheme_id": sid}, limit=1):
             await svc.import_drafts(sid, {"user_id": "system:demo-seed"})
+    print(await activate_demo_rules(db, svc, ids))
     print(f"SAMPLE data ready: {len(ids)} schemes across {len(CATEGORIES)} categories")
 
 
