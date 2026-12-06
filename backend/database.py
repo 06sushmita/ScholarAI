@@ -1,5 +1,6 @@
 """Reusable MongoDB connection module with validation and graceful failure."""
 import logging
+import os
 import time
 from typing import Optional
 
@@ -8,6 +9,7 @@ from pymongo import IndexModel
 
 from config import Settings
 from db_schema import COLLECTIONS
+from inmemory_db import InMemoryDatabase
 
 logger = logging.getLogger("app.database")
 
@@ -21,6 +23,10 @@ class Database:
         self.db: Optional[AsyncIOMotorDatabase] = None
 
     async def connect(self) -> bool:
+        if os.environ.get("USE_INMEMORY_DB", "").lower() in ("1", "true", "yes"):
+            self.db = InMemoryDatabase()
+            logger.info("Using in-memory database (USE_INMEMORY_DB=true)")
+            return True
         self.client = AsyncIOMotorClient(
             self._settings.mongo_url,
             serverSelectionTimeoutMS=self._settings.db_timeout_ms,
@@ -36,6 +42,8 @@ class Database:
         return result["ok"]
 
     async def ping(self) -> dict:
+        if isinstance(self.db, InMemoryDatabase):
+            return {"ok": True, "latency_ms": 0.1, "error": None}
         if self.client is None:
             return {"ok": False, "latency_ms": None, "error": "NotConnected"}
         start = time.perf_counter()

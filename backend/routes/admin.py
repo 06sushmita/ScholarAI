@@ -2,7 +2,7 @@
 import asyncio
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from db_schema import SCHEME_STATUSES
@@ -29,6 +29,50 @@ def _spawn(coro):
 
 class ReviewIn(BaseModel):
     note: str = Field(..., min_length=1, max_length=1000)
+
+
+class DiscoveryRunIn(BaseModel):
+    max_pages: Optional[int] = Field(None, ge=1, le=500)
+    seed_urls: Optional[list[str]] = Field(None, max_length=50)
+
+
+@router.get("/stats")
+async def admin_stats(request: Request, _: dict = Depends(admin_only)):
+    db = get_db(request)
+    schemes_discovered = await db.scholarships.count_documents({})
+    documents_total = await db.documents.count_documents({})
+    documents_fetched = await db.documents.count_documents({"retrieval_status": {"$in": ["fetched", "success", "downloaded"]}})
+    documents_flagged = await db.documents.count_documents({
+        "$or": [
+            {"processing_status": {"$in": ["requires_manual_review", "empty_content", "failed"]}},
+            {"text_quality": {"$in": ["scanned", "garbled", "scanned_or_garbled", "poor"]}},
+        ]
+    })
+    raw_rules = {}
+    async for row in db.eligibility_rules.aggregate([{"$group": {"_id": "$status", "n": {"$sum": 1}}}]):
+        raw_rules[row["_id"]] = row["n"]
+    quarantined = raw_rules.get("QUARANTINED", 0) + raw_rules.get("CONFLICT_DETECTED", 0) + raw_rules.get("VERIFICATION_FAILED", 0)
+    pending_review = (
+        raw_rules.get("AI_DRAFT", 0)
+        + raw_rules.get("VERIFICATION_PENDING", 0)
+        + raw_rules.get("NEEDS_MANUAL_REVIEW", 0)
+        + raw_rules.get("VERIFIED", 0)
+    )
+    active = raw_rules.get("ACTIVE", 0) + raw_rules.get("ADMIN_APPROVED", 0)
+    last_run = await db.discovery_logs.find_one({}, {"_id": 0, "events": 0}, sort=[("started_at", -1)])
+    return {
+        "schemes_discovered": schemes_discovered,
+        "documents_total": documents_total,
+        "documents_fetched": documents_fetched,
+        "documents_flagged": documents_flagged,
+        "rules_by_status": {
+            "quarantined": quarantined,
+            "pending_review": pending_review,
+            "active": active,
+        },
+        "raw_rules_by_status": raw_rules,
+        "last_discovery_run": last_run,
+    }
 
 
 @router.get("/schemes")
@@ -106,15 +150,22 @@ async def retry_failed(request: Request, admin: dict = Depends(admin_only)):
 
 
 @router.post("/discovery/run", status_code=202)
-async def run_discovery(request: Request, admin: dict = Depends(admin_only)):
+async def run_discovery(request: Request, body: Optional[DiscoveryRunIn] = Body(default=None), admin: dict = Depends(admin_only)):
     svc = _service(request)
     try:
         run_id = await svc.start_run("manual", admin["user_id"])
     except DiscoveryBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc))
-    await audit(get_db(request), admin["user_id"], "discovery.run_started", "discovery_run", run_id)
+    meta = {}
+    if body and body.max_pages is not None:
+        meta["max_pages"] = body.max_pages
+    if body and body.seed_urls:
+        meta["seed_urls"] = [u.strip() for u in body.seed_urls if u.strip()]
+    if meta:
+        await get_db(request).discovery_logs.update_one({"id": run_id}, {"$set": {"operator_params": meta}})
+    await audit(get_db(request), admin["user_id"], "discovery.run_started", "discovery_run", run_id, meta or None)
     _spawn(svc.run_discovery(run_id))
-    return {"run_id": run_id, "status": "running"}
+    return {"run_id": run_id, "status": "running", **meta}
 
 
 @router.post("/schemes/{scheme_id}/retry", status_code=202)

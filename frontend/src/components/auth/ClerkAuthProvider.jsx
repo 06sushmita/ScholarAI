@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ClerkProvider } from "@clerk/react";
+import { ClerkProvider, useAuth as useClerkAuth } from "@clerk/react";
+import { getStoredToken, setAuthTokenGetter, setStoredToken } from "@/services/apiClient";
 
-// Brand Clerk here once: it styles sign-in, sign-up and the user menu.
 const appearance = {
   variables: {
     colorPrimary: "#1d4ed8",
@@ -13,34 +13,135 @@ const appearance = {
   },
 };
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
 
-// Starts Clerk from the backend's runtime config, so deploy's live keys need no rebuild.
-// Must render inside <BrowserRouter> (see step 3) so Clerk navigates without reloading.
+const LocalAuthContext = createContext({
+  mode: "local",
+  isLoaded: true,
+  isSignedIn: false,
+  userId: null,
+  setLocalSession: () => {},
+  signOut: async () => {},
+});
+
+function decodeJwtSub(token) {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]));
+    return payload?.sub || null;
+  } catch {
+    return null;
+  }
+}
+
+export function useAppAuth() {
+  return useContext(LocalAuthContext);
+}
+
+function ClerkBridgeProvider({ children }) {
+  const clerk = useClerkAuth();
+  const [localToken, setLocalToken] = useState(() => getStoredToken());
+
+  const setLocalSession = useCallback((token) => {
+    setStoredToken(token);
+    setLocalToken(token || null);
+  }, []);
+
+  const signOut = useCallback(async () => {
+    setStoredToken(null);
+    setLocalToken(null);
+    if (clerk.isSignedIn) {
+      await clerk.signOut();
+    }
+  }, [clerk]);
+
+  const isSignedIn = Boolean(clerk.isSignedIn || localToken);
+  const userId = clerk.userId || (localToken ? decodeJwtSub(localToken) : null);
+
+  useEffect(() => {
+    if (clerk.isSignedIn) {
+      setAuthTokenGetter(clerk.getToken);
+    } else {
+      setAuthTokenGetter(null);
+    }
+  }, [clerk.isSignedIn, clerk.getToken]);
+
+  return (
+    <LocalAuthContext.Provider
+      value={{
+        mode: clerk.isSignedIn ? "clerk" : "local",
+        isLoaded: clerk.isLoaded,
+        isSignedIn,
+        userId,
+        setLocalSession,
+        signOut,
+      }}
+    >
+      {children}
+    </LocalAuthContext.Provider>
+  );
+}
+
+function LocalOnlyAuthProvider({ children }) {
+  const [localToken, setLocalToken] = useState(() => getStoredToken());
+
+  const setLocalSession = useCallback((token) => {
+    setStoredToken(token);
+    setLocalToken(token || null);
+  }, []);
+
+  const signOut = useCallback(async () => {
+    setStoredToken(null);
+    setLocalToken(null);
+  }, []);
+
+  return (
+    <LocalAuthContext.Provider
+      value={{
+        mode: "local",
+        isLoaded: true,
+        isSignedIn: Boolean(localToken),
+        userId: localToken ? decodeJwtSub(localToken) : null,
+        setLocalSession,
+        signOut,
+      }}
+    >
+      {children}
+    </LocalAuthContext.Provider>
+  );
+}
+
 export default function ClerkAuthProvider({ children }) {
   const navigate = useNavigate();
   const [config, setConfig] = useState(null);
-  const [unavailable, setUnavailable] = useState(false);
+  const [checked, setChecked] = useState(false);
 
-  // Retries while the backend restarts (e.g. right after provisioning): the app's
-  // Clerk components crash if they ever render without <ClerkProvider>.
   useEffect(() => {
     let cancelled = false;
-    const load = async (attempt = 0) => {
+    const load = async () => {
       try {
-        const cfg = await (await fetch(`${BACKEND_URL}/api/clerk/config`)).json();
-        if (cfg.enabled) return cancelled || setConfig(cfg);
-      } catch {}
-      if (cancelled) return;
-      if (attempt >= 20) return setUnavailable(true);
-      setTimeout(() => load(attempt + 1), 1500);
+        const res = await fetch(`${BACKEND_URL}/api/clerk/config`);
+        const cfg = await res.json();
+        if (!cancelled) {
+          setConfig(cfg?.enabled ? cfg : null);
+          setChecked(true);
+        }
+      } catch {
+        if (!cancelled) {
+          setConfig(null);
+          setChecked(true);
+        }
+      }
     };
     load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  if (unavailable) return <p style={{ padding: 24 }}>Sign-in is unavailable right now. Refresh the page to try again.</p>;
-  if (!config) return null;
+  if (!checked) return null;
+  if (!config) {
+    return <LocalOnlyAuthProvider>{children}</LocalOnlyAuthProvider>;
+  }
   return (
     <ClerkProvider
       publishableKey={config.publishable_key}
@@ -54,7 +155,7 @@ export default function ClerkAuthProvider({ children }) {
       signUpFallbackRedirectUrl="/"
       afterSignOutUrl="/"
     >
-      {children}
+      <ClerkBridgeProvider>{children}</ClerkBridgeProvider>
     </ClerkProvider>
   );
 }

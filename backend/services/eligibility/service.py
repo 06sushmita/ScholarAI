@@ -27,7 +27,7 @@ async def usable_rules(db, scheme: dict) -> tuple:
     return rules, paused
 
 
-async def evaluate(db, attrs: dict, as_of: date, category: Optional[str] = None, scheme_ids: Optional[list] = None) -> list:
+async def evaluate(db, attrs: dict, as_of: date, category: Optional[str] = None, scheme_ids: Optional[list] = None, lang: str = "en") -> list:
     q = {}
     if category:
         q["category"] = category
@@ -37,7 +37,7 @@ async def evaluate(db, attrs: dict, as_of: date, category: Optional[str] = None,
     results = []
     for s in schemes:
         rules, paused = await usable_rules(db, s)
-        results.append(evaluate_scheme(s, rules, attrs, as_of, paused=paused))
+        results.append(evaluate_scheme(s, rules, attrs, as_of, paused=paused, lang=lang))
     results.sort(key=lambda r: (STATUS_ORDER.index(r["status"]), r["scheme_name"] or ""))
     return results
 

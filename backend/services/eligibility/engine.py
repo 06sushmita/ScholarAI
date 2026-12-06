@@ -7,6 +7,7 @@ import json
 from datetime import date
 
 from services.eligibility.attributes import ATTRIBUTES, OPS_BY_TYPE, resolve_value
+from services.eligibility.i18n import attr_label, format_explanation, format_no_rules_explanation, format_paused_explanation, op_label
 from utils.common import normalize_text, sha256
 
 TRUE, FALSE, UNKNOWN = "TRUE", "FALSE", "UNKNOWN"
@@ -87,25 +88,27 @@ def _fmt(v):
     return "—" if v is None else str(v)
 
 
-def _condition_text(c: dict) -> str:
-    label = (ATTRIBUTES.get(c["attribute"]) or {}).get("label", c["attribute"])
+def _condition_text(c: dict, lang: str = "en") -> str:
+    default_label = (ATTRIBUTES.get(c["attribute"]) or {}).get("label", c["attribute"])
+    label = attr_label(c["attribute"], default_label, lang)
     tail = "" if c["operator"] in ("is_true", "is_false", "exists") else f" {_fmt(c.get('value'))}"
     unit = f" {c['unit']}" if c.get("unit") and c["operator"] not in ("is_true", "is_false", "exists") else ""
-    return f"{label} {OP_TEXT.get(c['operator'], c['operator'])}{tail}{unit}"
+    return f"{label} {op_label(c['operator'], lang)}{tail}{unit}"
 
 
-def evaluate_scheme(scheme: dict, rules: list, attrs: dict, as_of: date, paused: bool = False) -> dict:
+def evaluate_scheme(scheme: dict, rules: list, attrs: dict, as_of: date, paused: bool = False, lang: str = "en") -> dict:
     """Mandatory FALSE -> NOT_ELIGIBLE; else mandatory UNKNOWN -> NEEDS_MORE_INFORMATION; else ELIGIBLE.
     Optional conditions are reported but never decide the outcome."""
     base_info = {"scheme_id": scheme["id"], "scheme_name": scheme.get("name"), "category": scheme.get("category"),
             "department": scheme.get("department"), "data_provenance": scheme.get("data_provenance"),
+            "details_url": scheme.get("details_url"),
             "rule_versions": sorted(f"{r['rule_key']}@v{r['version']}" for r in rules)}
     if paused:
         return {**base_info, "status": UNDER_REVIEW, "conditions": [], "satisfied": [], "not_satisfied": [], "missing_information": [],
-                "optional": [], "explanation": "This scheme's source content changed; its rules are paused until an administrator re-verifies them. No result is given."}
+                "missing_fields": [], "optional": [], "explanation": format_paused_explanation(lang)}
     if not rules:
         return {**base_info, "status": NO_RULES, "conditions": [], "satisfied": [], "not_satisfied": [], "missing_information": [],
-                "optional": [], "explanation": "No administrator-approved active rules exist for this scheme yet, so no result is given."}
+                "missing_fields": [], "optional": [], "explanation": format_no_rules_explanation(lang)}
     conds = []
     for r in sorted(rules, key=lambda x: (x["rule_key"], x["version"])):
         c = r["condition"]
@@ -116,7 +119,7 @@ def evaluate_scheme(scheme: dict, rules: list, attrs: dict, as_of: date, paused:
                       "attribute": c["attribute"], "operator": c["operator"], "expected_value": c.get("value"), "unit": c.get("unit"),
                       "mandatory": bool(c.get("mandatory")), "result": outcome, "reason": reason,
                       "component": normalize_text(c.get("applicability")) or None,
-                      "profile_value": value if present else None, "condition_text": _condition_text(c),
+                      "profile_value": value if present else None, "condition_text": _condition_text(c, lang),
                       "evidence": {k: ev.get(k) for k in ("source_type", "source_url", "quotation", "section_heading", "page_number",
                                                           "source_content_version", "document_id", "source_record_id")}})
     mandatory = [c for c in conds if c["mandatory"]]
@@ -133,23 +136,27 @@ def evaluate_scheme(scheme: dict, rules: list, attrs: dict, as_of: date, paused:
         mandatory = paths[best]
     sat = [c["condition_text"] for c in mandatory if c["result"] == TRUE]
     unsat = [c["condition_text"] for c in mandatory if c["result"] == FALSE]
-    missing = sorted({(ATTRIBUTES.get(c["attribute"]) or {}).get("label", c["attribute"]) for c in mandatory
-                      if c["result"] == UNKNOWN and c["reason"] in ("missing_information", "invalid_profile_value")})
+    missing_attrs = sorted({c["attribute"] for c in mandatory if c["result"] == UNKNOWN and c["reason"] in ("missing_information", "invalid_profile_value")})
+    missing = [attr_label(a, (ATTRIBUTES.get(a) or {}).get("label", a), lang) for a in missing_attrs]
+    missing_fields = []
+    for a in missing_attrs:
+        spec = ATTRIBUTES.get(a) or {}
+        field_name = spec.get("derived_from") or a
+        field_spec = ATTRIBUTES.get(field_name) or spec
+        missing_fields.append({
+            "attribute": field_name,
+            "label": attr_label(field_name, field_spec.get("label", field_name), lang),
+            "type": field_spec.get("type", "string"),
+            "unit": field_spec.get("unit"),
+            "values": field_spec.get("values"),
+        })
     optional = [{"condition_text": c["condition_text"], "result": c["result"]} for c in conds if not c["mandatory"]]
-    if status == NOT_ELIGIBLE:
-        expl = f"Not eligible: {len(unsat)} mandatory condition(s) are not met — " + "; ".join(unsat) + "."
-    elif status == NEEDS_INFO and mandatory:
-        unk = [c["condition_text"] for c in mandatory if c["result"] == UNKNOWN]
-        expl = (f"More information needed: {len(unk)} mandatory condition(s) could not be checked — " + "; ".join(unk) + "."
-                + (f" Missing: {', '.join(missing)}." if missing else ""))
-    elif status == NEEDS_INFO:
-        expl = "Only optional conditions are approved for this scheme, so eligibility cannot be confirmed."
-    else:
-        expl = f"Eligible: all {len(mandatory)} mandatory condition(s) are met — " + "; ".join(sat) + "."
+    unk = [c["condition_text"] for c in mandatory if c["result"] == UNKNOWN]
+    expl = format_explanation(status, len(mandatory), sat, unsat, unk, missing, lang)
     if components:
         expl += f" Scheme components: {', '.join(components)}; " + (f"best match: {best}." if best else "")
     return {**base_info, "status": status, "conditions": conds, "components": {k or "all": v for k, v in path_status.items()} if components else None, "satisfied": sat, "not_satisfied": unsat,
-            "missing_information": missing, "optional": optional, "explanation": expl}
+            "missing_information": missing, "missing_fields": missing_fields, "optional": optional, "explanation": expl}
 
 
 def _combine(conds: list) -> str:

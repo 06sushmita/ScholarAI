@@ -1,33 +1,48 @@
 import { useEffect, useRef } from "react";
-import { useAuth } from "@clerk/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiClient, setAuthTokenGetter } from "@/services/apiClient";
+import { apiClient } from "@/services/apiClient";
+import { useAppAuth } from "@/components/auth/ClerkAuthProvider";
+import { useI18n } from "@/i18n/I18nContext";
 
 const PUBLIC_KEYS = new Set(["health", "schemes", "scheme", "scheme-sources"]);
 
-// Attaches the session token to API calls and drops every cached private query when the signed-in user changes.
+// Drops every cached private query when the signed-in user changes and syncs preferred_language.
 export const AuthBridge = () => {
-  const { getToken, isSignedIn, userId, isLoaded } = useAuth();
+  const { userId, isLoaded } = useAppAuth();
   const qc = useQueryClient();
   const prevUser = useRef(undefined);
   useEffect(() => {
     if (!isLoaded) return;
-    setAuthTokenGetter(isSignedIn ? getToken : null);
     const current = userId || null;
     if (prevUser.current !== undefined && prevUser.current !== current) {
       qc.removeQueries({ predicate: (q) => !PUBLIC_KEYS.has(q.queryKey[0]) });
     }
     prevUser.current = current;
-  }, [getToken, isSignedIn, userId, isLoaded, qc]);
+  }, [userId, isLoaded, qc]);
   return null;
 };
 
 export const useMe = () => {
-  const { isSignedIn, isLoaded, userId } = useAuth();
-  return useQuery({
+  const { isSignedIn, isLoaded, userId, setLocalSession } = useAppAuth();
+  const { setLang } = useI18n();
+  const query = useQuery({
     queryKey: ["me", userId],
     queryFn: async () => (await apiClient.get("/auth/me")).data,
     enabled: isLoaded && !!isSignedIn,
-    retry: 1,
+    retry: false,
   });
+
+  useEffect(() => {
+    if (query.data?.preferred_language) {
+      setLang(query.data.preferred_language, false);
+    }
+  }, [query.data?.preferred_language, setLang]);
+
+  useEffect(() => {
+    if (query.isError && query.error?.response?.status === 401) {
+      setLocalSession(null);
+    }
+  }, [query.isError, query.error, setLocalSession]);
+
+  return query;
 };

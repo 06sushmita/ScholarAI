@@ -115,11 +115,26 @@ const Actions = ({ rule }) => {
   const correctionOpen = !!rule.correction_request?.open;
   const blockReason = notEvaluable ? "This condition cannot be checked automatically. Use “Correct rule” to turn it into a structured condition."
     : correctionOpen ? "A correction was requested. Use “Correct rule” to create a corrected version." : null;
-  const canApprove = head && (s === "VERIFIED" || s === "NEEDS_MANUAL_REVIEW") && !blockReason;
+  const isQuarantined =
+    ["QUARANTINED", "CONFLICT_DETECTED", "VERIFICATION_FAILED"].includes(s) ||
+    (rule.gates || []).some((g) => g.result === "fail");
+  const canApprove = head && (s === "VERIFIED" || s === "NEEDS_MANUAL_REVIEW") && !blockReason && !isQuarantined;
   return (
     <div className="flex max-w-xl flex-wrap gap-2" data-testid="rule-actions">
+      {isQuarantined && (
+        <p className="w-full rounded-md bg-slate-100 p-2 text-xs text-slate-700" data-testid="quarantined-warning">
+          This rule set is quarantined and cannot be approved.
+        </p>
+      )}
       {blockReason && head && ["VERIFIED", "NEEDS_MANUAL_REVIEW"].includes(s) && <p className="w-full rounded-md bg-amber-50 p-2 text-xs text-amber-900" data-testid="approve-blocked-reason">{blockReason}</p>}
-      {canApprove && <Button size="sm" onClick={() => setDlg("approve")} data-testid="action-approve">Approve</Button>}
+      <Button
+        size="sm"
+        onClick={() => setDlg("approve")}
+        disabled={!canApprove || m.isPending}
+        data-testid="action-approve"
+      >
+        Approve
+      </Button>
       {(s === "ADMIN_APPROVED" || (s === "INACTIVE" && !rule.paused_reason)) && <Button size="sm" onClick={() => go(() => ruleService.activate(rule.id), "Rule is now active")} disabled={m.isPending} data-testid="action-activate">Activate</Button>}
       {s === "ACTIVE" && <Button size="sm" variant="outline" onClick={() => setDlg("deactivate")} data-testid="action-deactivate">Deactivate</Button>}
       {head && [...REVIEWABLE, "REJECTED"].includes(s) && <Button size="sm" variant="outline" onClick={() => go(() => ruleService.verify(rule.id), "Checks re-run")} disabled={m.isPending || (s === "REJECTED" && rule.rejected_by !== "verification_gates") || s === "ADMIN_APPROVED"} data-testid="action-verify">Re-run checks</Button>}
@@ -268,6 +283,53 @@ export default function AdminRuleDetailPage() {
         </div>
         <Actions rule={rule} />
       </div>
+      <div className="mb-6 grid gap-4 lg:grid-cols-2" data-testid="rule-tree-evidence-split">
+        <section className="rounded-lg border bg-white p-4" data-testid="rule-tree-panel">
+          <h2 className="text-sm font-semibold">Rule tree (AND / OR / NOT)</h2>
+          <div className="mt-3 rounded-md border bg-slate-50 p-3 text-xs">
+            <span className="inline-block rounded bg-blue-100 px-2 py-0.5 font-semibold text-blue-900">
+              {rule.condition?.logic || "AND"}
+            </span>
+            <ul className="mt-2 space-y-1.5 border-l-2 border-blue-200 pl-3">
+              <li className="rounded border border-primary/40 bg-white p-2">
+                <ConditionText c={rule.condition} />
+              </li>
+            </ul>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2 text-xs">
+            <span className="rounded border bg-slate-50 px-2 py-0.5" data-testid="flag-coverage">
+              Coverage: {(rule.gates || []).find((g) => g.gate === 2)?.result === "pass" ? "verified" : "needs check"}
+            </span>
+            <span className="rounded border bg-slate-50 px-2 py-0.5" data-testid="flag-ab-disagreement">
+              A/B disagreement: {rule.origin?.ab_disagreement || (rule.gates || []).some((g) => (g.issues || []).includes("ab_disagreement")) ? "yes" : "none"}
+            </span>
+          </div>
+        </section>
+
+        <section className="rounded-lg border bg-white p-4" data-testid="selected-condition-evidence-panel">
+          <h2 className="text-sm font-semibold">Selected condition evidence</h2>
+          <div className="mt-3">
+            {rule.evidence ? (
+              <div className="space-y-2 text-xs">
+                <blockquote className="border-l-2 border-primary/50 pl-3 italic text-slate-700">
+                  “{rule.evidence.quotation || "No quote recorded"}”
+                </blockquote>
+                <p className="text-muted-foreground">
+                  Page: {rule.evidence.page_number ?? "—"} · Clause: {rule.evidence.section_heading || "—"}
+                </p>
+                {rule.evidence.source_url && (
+                  <a href={rule.evidence.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+                    Official source <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">No source evidence attached.</p>
+            )}
+          </div>
+        </section>
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
         <div><h2 className="mb-2 text-sm font-semibold">Verification checks</h2><GateList gates={rule.gates} /></div>
         <Tabs defaultValue="details">

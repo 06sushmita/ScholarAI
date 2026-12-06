@@ -261,3 +261,17 @@ async def conflicts(request: Request, _: dict = Depends(admin_only), status: str
 @router.post("/rule-conflicts/{conflict_id}/resolve")
 async def resolve(conflict_id: str, body: ResolveIn, request: Request, admin: dict = Depends(admin_only)):
     return await _call(_svc(request).resolve_conflict(conflict_id, admin, body.action, body.note, body.keep_rule_id))
+
+
+@router.get("/schemes/{scheme_id}/rule-versions")
+async def scheme_rule_versions(scheme_id: str, request: Request, _: dict = Depends(admin_only)):
+    db = get_db(request)
+    scheme = await db.scholarships.find_one({"id": scheme_id}, {"_id": 0, "id": 1, "name": 1, "department": 1, "category": 1})
+    if not scheme:
+        raise HTTPException(status_code=404, detail="Scheme not found")
+    rules = await db.eligibility_rules.find(
+        {"scheme_id": scheme_id},
+        {"_id": 0, "id": 1, "rule_key": 1, "rule_name": 1, "version": 1, "status": 1, "is_head": 1, "condition": 1, "evidence": 1, "created_at": 1},
+    ).sort([("version", 1), ("rule_key", 1)]).to_list(1000)
+    versions = sorted({r["version"] for r in rules if r.get("version") is not None})
+    return {"scheme": scheme, "versions": versions, "rules": rules}

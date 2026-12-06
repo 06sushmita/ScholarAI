@@ -87,7 +87,14 @@ const RulesTab = ({ facets }) => {
                   <td className="p-3"><ConditionText c={r.condition} /></td>
                   <td className="p-3 text-xs">{r.evidence?.source_type === "pdf" ? `PDF p.${r.evidence.page_number ?? "?"}` : `Details v${r.evidence?.source_content_version ?? "?"}`}</td>
                   <td className="tnum p-3 text-xs">v{r.version}</td>
-                  <td className="tnum p-3 text-xs" data-testid={`rule-gates-${r.id}`}>{r.gate_summary ? `${r.gate_summary.pass}/6 pass${r.gate_summary.fail ? ` · ${r.gate_summary.fail} fail` : ""}${r.gate_summary.review ? ` · ${r.gate_summary.review} review` : ""}${r.gate_summary.conflict ? " · conflict" : ""}` : "not run"}</td>
+                  <td className="tnum p-3 text-xs" data-testid={`rule-gates-${r.id}`}>
+                    {r.gate_summary ? `${r.gate_summary.pass}/6 pass${r.gate_summary.fail ? ` · ${r.gate_summary.fail} fail` : ""}${r.gate_summary.review ? ` · ${r.gate_summary.review} review` : ""}${r.gate_summary.conflict ? " · conflict" : ""}` : "not run"}
+                    {(r.gates || []).filter((g) => g.result === "fail").map((g) => (
+                      <span key={g.gate} className="mt-1 block font-medium text-red-700" data-testid={`rule-failing-gate-${r.id}`}>
+                        Failing gate: G{g.gate}
+                      </span>
+                    ))}
+                  </td>
                   <td className="p-3"><RuleStatus status={r.status} testId={`rule-status-${r.id}`} />{r.paused_reason && <p className="mt-1 text-xs text-amber-800">paused: {r.paused_reason.replace(/_/g, " ")}</p>}</td>
                 </tr>
               ))}

@@ -10,7 +10,11 @@ import time
 import uuid
 from typing import Iterable, Optional
 
-from emergentintegrations.llm.chat import LlmChat, UserMessage
+try:
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+except ImportError:
+    LlmChat = None
+    UserMessage = None
 
 from config import Settings
 
