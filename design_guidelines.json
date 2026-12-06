@@ -1,0 +1,115 @@
+{
+  "name": "MahaScholar Assistant",
+  "description": "Maharashtra scholarship eligibility verification platform; college students & ops team on mobile and desktop",
+  "build_now": "Choose the smallest useful set of features from the user's scope that delivers the fastest aha moment through a complete core workflow, honoring explicit user priorities.",
+  "tokens": {
+    "colors": {
+      "primary": "#1d4ed8",
+      "on-primary": "#ffffff",
+      "primary-container": "#eff6ff",
+      "on-primary-container": "#1e40af",
+      "background": "#f8fafc",
+      "surface": "#ffffff",
+      "surface-container": "#f1f5f9",
+      "on-surface": "#0f172a",
+      "on-surface-variant": "#475569",
+      "outline": "#64748b",
+      "outline-variant": "#e2e8f0",
+      "error": "#b91c1c",
+      "on-error": "#ffffff",
+      "error-container": "#fef2f2",
+      "on-error-container": "#991b1b",
+      "success-container": "#f0fdf4",
+      "on-success-container": "#166534",
+      "warning-container": "#fffbeb",
+      "on-warning-container": "#92400e",
+      "info-container": "#f0f9ff",
+      "on-info-container": "#075985",
+      "chart-1": "#1d4ed8",
+      "chart-2": "#0284c7",
+      "chart-3": "#0d9488",
+      "chart-4": "#d97706"
+    },
+    "typography": {
+      "headline-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "24px", "fontWeight": 600, "lineHeight": 1.25},
+      "headline-md": {"fontFamily": "Plus Jakarta Sans", "fontSize": "18px", "fontWeight": 600, "lineHeight": 1.35},
+      "body-md": {"fontFamily": "Plus Jakarta Sans", "fontSize": "14px", "fontWeight": 400, "lineHeight": 1.5},
+      "label-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "14px", "fontWeight": 500, "lineHeight": 1.4},
+      "label-md": {"fontFamily": "Plus Jakarta Sans", "fontSize": "12px", "fontWeight": 500, "lineHeight": 1.4},
+      "number-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "28px", "fontWeight": 600, "lineHeight": 1.2, "fontFeature": "tnum"},
+      "body-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "16px", "fontWeight": 400, "lineHeight": 1.6},
+      "display-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "36px", "fontWeight": 700, "lineHeight": 1.2}
+    },
+    "rounded": {"sm": "4px", "md": "8px", "lg": "12px", "full": "9999px"},
+    "spacing": {"base": "4px", "sm": "8px", "md": "16px", "lg": "24px", "xl": "32px", "control": "36px", "row": "44px", "content-max": "1280px"},
+    "components": {
+      "button-primary": {"backgroundColor": "{colors.primary}", "textColor": "{colors.on-primary}", "rounded": "{rounded.md}", "height": "{spacing.control}"},
+      "button-secondary": {"backgroundColor": "{colors.surface}", "textColor": "{colors.on-surface}", "rounded": "{rounded.md}", "height": "{spacing.control}"},
+      "input": {"backgroundColor": "{colors.surface}", "textColor": "{colors.on-surface}", "rounded": "{rounded.md}", "height": "{spacing.control}"},
+      "nav-item-active": {"backgroundColor": "{colors.primary-container}", "textColor": "{colors.on-primary-container}", "rounded": "{rounded.md}"},
+      "table-header": {"backgroundColor": "{colors.surface-container}", "textColor": "{colors.on-surface-variant}", "height": "40px"},
+      "table-row": {"backgroundColor": "{colors.surface}", "textColor": "{colors.on-surface}", "height": "{spacing.row}"},
+      "badge-status": {"backgroundColor": "{colors.success-container}", "textColor": "{colors.on-success-container}", "rounded": "{rounded.full}"}
+    }
+  },
+  "guidelines": {
+    "overview": [
+      "Category: education and civic tech; sub-category: government scholarship eligibility portal (Maharashtra MahaDBT 2.0).",
+      "Users and usage: Indian college students and applicants on mobile browsers checking scheme criteria, and operations staff monitoring extraction and system health on desktop.",
+      "What suits it: mobile-first responsive layout, high contrast, clean official civic tone, deterministic rule badges, and strict data provenance cues.",
+      "Concept: Civic verification seal & transparent rule-engine pipeline. Brand moment: official tricolor accent bar and clear MahaDBT provenance seal.",
+      "User choices: strictly zero hallucinated scheme names, amounts, or deadlines; explicit provenance labels (Live / Manually verified / Sample development data); Phase 0 health endpoints.",
+      "This design is deliberate: its fonts, colours, flat surfaces, spacing and calm motion take precedence over generic visual defaults."
+    ],
+    "colors": [
+      "Deep state blue (#1d4ed8) from Indian civic tech interfaces with slate greys (#f8fafc to #0f172a); amber/green/blue semantic provenance pills.",
+      "The primary marks the main action, the selected item, links and focus; everything else stays neutral.",
+      "Statuses: live data mapped to success-container (#f0fdf4), manually verified to info-container (#f0f9ff), sample development data to warning-container (#fffbeb), and system operational/error to success/error containers. Each shows its word in a pill of its container colour with on-container text."
+    ],
+    "typography": [
+      "Plus Jakarta Sans from Google Fonts at 400, 500, 600, and 700: high legibility on mobile viewports for student eligibility criteria and civic documentation. No display serif.",
+      "Labels 12px in on-surface-variant, the smallest size used. Amounts, counts, times and prices in tabular figures, upright and right-aligned in tables; IDs and codes left-aligned. Sentence case. Indian locale formats (₹, DD/MM/YYYY)."
+    ],
+    "layout": [
+      "Navigation: top bar with portal brand, Source Policy modal trigger, and links to 'Assistant Workflow' and 'System Status'; bottom tab bar on mobile screens.",
+      "Content up to 1280px with 24px gutters (16px on mobile); each page header has its title on the left and primary action/refresh on the right; 4px spacing grid, 44px touch targets.",
+      "Breakpoints: desktop from 1024px; tablet 768 to 1023px; phone below 768px with mobile-first stacked cards, touch-friendly 44px control heights, and zero horizontal overflow."
+    ],
+    "elevation_and_depth": [
+      "Flat: cards and tables have a 1px outline-variant border; one soft shadow only for menus, popovers and dialogs."
+    ],
+    "shapes": [
+      "8px corners on buttons, inputs and cards; 12px on dialogs; fully round for pills and avatars."
+    ],
+    "components": [
+      "States: hover tints the surface, focus shows a 2px primary ring, disabled is dimmed, and a working button shows a spinner.",
+      "Names (people, clients, products, records) show in full and wrap to two lines; IDs, codes, dates, phone numbers and amounts stay on one line in a column wide enough for them.",
+      "Tables: numbers and their header share one right edge; the header row spans the table and stays visible while scrolling; 1px row dividers; most urgent first.",
+      "Status pills fit their word on one line rather than a fixed width.",
+      "Inputs have a visible label above; search fields leave room for their icon; errors sit under the field and keep what was typed.",
+      "Filter bars hold search and up to two controls in one row; other filters sit in a Filters panel with removable chips.",
+      "Key numbers: one bordered row, label above the value, no icon circles or sparklines.",
+      "Charts: bars from zero, one series in the primary, up to six labels, none overlapping.",
+      "Icons from one line-icon set (lucide-react); on work screens, images only from the user, otherwise initials. Motion: 150ms colour and opacity changes on hover and focus; nothing moves on its own.",
+      "Signature: 1) ProvenanceBadge showing Live/Verified/Sample pill with tooltip; 2) PipelineStepCard detailing official MahaDBT -> extraction -> human verification -> rule engine; 3) ServiceHealthCard with real latency ms, status badge, error banner, and retry button."
+    ],
+    "dos_and_donts": [
+      "Do: one primary button per screen; empty states that say what belongs there, with a first action and the concept's small motif; Reset filters when nothing matches; 0 for zero, a dash for unknown; a screen-reader label on icon-only buttons.",
+      "Don't: fake scholarship names, fabricated amounts or deadlines; cream or beige pages, gradients, glass or blur, small uppercase labels above headings, 01/02/03 section numbers, monospace labels, coloured card-edge stripes, cards inside cards, italic or serif numbers, emoji icons."
+    ]
+  },
+  "screens": [
+    "In build order; screen 1 is what the main user sees after signing in.",
+    "1. `/` Assistant Overview & Pipeline: College applicants and counselors; answers 'How does this assistant determine scholarship eligibility safely without guessing?'; Hero with official scope notice, 4-step verified workflow diagram, Data Provenance guide, official MahaDBT 2.0 source policy panel; main action 'Check System Health'.",
+    "2. `/status` System Status & Diagnostic Health: Ops and applicants; answers 'Are the MahaDBT crawler, MongoDB database, and LLM rule parser online?'; 3 live status cards (Backend API, MongoDB, LLM engine) with ping time, endpoint path, error logs, and 'Run Diagnostics' retry action.",
+    "3. `/policy` MahaDBT Source & Verification Policy: Students and auditors; answers 'What schemes are included and how are rules verified?'; MahaDBT 2.0 Department list, inclusion criteria, strict anti-hallucination policy, rule audit logs."
+  ],
+  "first_run": [
+    "Demo data: real Department names from MahaDBT (Social Justice and Special Assistance, Tribal Development, Directorate of Higher Education, Directorate of Technical Education); system status checks with real latencies; strict provenance badges highlighting 'Sample development data' for non-live items.",
+    "The sign-in page shows the brand moment and the form, without sample credentials."
+  ],
+  "customer_pages": [
+    "Student rule exploration and scheme verification. The first screen clearly articulates the 4-stage pipeline and invites students to inspect verification status and health metrics before Phase 1 profile onboarding.",
+    "Trust from checkable facts: Direct links to official portal https://mahadbt.maharashtra.gov.in, exact Department names, transparent rule determinism explanation, and clear provenance badges."
+  ]
+}

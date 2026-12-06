@@ -78,6 +78,12 @@ agenthub/agents/youtube/db
 
 memory/test_credentials.md
 
+# Environment files (secrets) — keep .env.example tracked
+.env
+**/.env
+.env.*
+!.env.example
+
 # Mobile development
 android-sdk/
 
