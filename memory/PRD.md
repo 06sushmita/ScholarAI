@@ -21,6 +21,14 @@ Rules: no vector DBs, no OCR, no fabricated data, the LLM never decides eligibil
 ## Recon key finding
 mahadbt2.maharashtra.gov.in is unreachable from this environment (ConnectTimeout). Secondary sources say the Details button may be behind login. Must be resolved before Phase 2.
 
+## Revised roadmap (2026-12-06, user-approved consolidation)
+- Phase 0 – DONE (unchanged)
+- New Phase 1 = old 1 (DB, auth, student profiles) + old 2 (MahaDBT 2.0 Details discovery/extraction)
+- New Phase 2 = old 3 (Details content + PyMuPDF text) + old 4 (LLM rule extraction)
+- New Phase 3 = old 5 (7 verification gates, validation, admin approval) + old 6 (deterministic TRUE/FALSE/UNKNOWN engine)
+- New Phase 4 = old 7 (student/admin dashboards) + old 8 (system testing, deployment readiness)
+- Only the phase the user explicitly authorizes is implemented; awaiting the new Phase 1 prompt.
+
 ## Backlog
 - Phase 0 open review items: recon probe should stop on robots failure/429 and record redirects; README per-app .env steps; summary should include AI status; failed live checks cached 5 min; no frontend unit test files; CORS headers on unhandled 500s; LLM live endpoint has no rate limit.
 - P0: Phase 1 on approval → Phase 8.
