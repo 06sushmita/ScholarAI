@@ -156,13 +156,29 @@ def _make_client():
     return client, mem_db
 
 
+def _sign_in(client, db, email, role, lang="en"):
+    """Stand-in for a verified Clerk session: the bearer value is the user id."""
+    from fastapi import HTTPException, Request
+    from clerk_auth import require_user
+
+    def fake_user(request: Request):
+        auth = request.headers.get("authorization", "")
+        if not auth.lower().startswith("bearer "):
+            raise HTTPException(status_code=401, detail="Not signed in")
+        return {"user_id": auth[7:], "session_id": None, "claims": {}}
+
+    client.app.dependency_overrides[require_user] = fake_user
+    user_id = f"user_{email}"
+    db.users.docs.append({"user_id": user_id, "email": email, "role": role, "preferred_language": lang,
+                          "env": "test", "created_at": "2026-01-01T00:00:00+00:00", "updated_at": "2026-01-01T00:00:00+00:00"})
+    return {"Authorization": f"Bearer {user_id}"}
+
+
 def test_student_suggestions_and_missing_income():
     client, db = _make_client()
 
     # Register student
-    reg = client.post("/api/auth/register", json={"email": "student@test.in", "password": "password123", "preferred_language": "en"})
-    assert reg.status_code == 201
-    headers = {"Authorization": f"Bearer {reg.json()['token']}"}
+    headers = _sign_in(client, db, "student@test.in", "student")
 
     # 1. With no active rule sets -> no_verified_schemes
     empty = client.get("/api/student/suggestions", headers=headers)
@@ -206,12 +222,10 @@ def test_student_suggestions_and_missing_income():
 def test_role_guards_and_quarantined_rule_cannot_be_approved():
     client, db = _make_client()
 
-    stu = client.post("/api/auth/register", json={"email": "s2@test.in", "password": "password123", "preferred_language": "mr"})
-    adm = client.post("/api/auth/register", json={"email": "admin@mahadbt.test", "password": "password123", "preferred_language": "en"})
-    assert stu.status_code == 201 and adm.status_code == 201
-
-    stu_h = {"Authorization": f"Bearer {stu.json()['token']}"}
-    adm_h = {"Authorization": f"Bearer {adm.json()['token']}"}
+    stu_h = _sign_in(client, db, "s2@test.in", "student", "mr")
+    adm_h = _sign_in(client, db, "admin@mahadbt.test", "admin")
+    assert client.post("/api/auth/register", json={"email": "x@test.in", "password": "password123"}).status_code in (404, 405)
+    assert client.post("/api/auth/login", json={"email": "x@test.in", "password": "password123"}).status_code in (404, 405)
 
     # Student blocked from admin routes; admin blocked from student routes
     assert client.get("/api/admin/stats", headers=stu_h).status_code == 403

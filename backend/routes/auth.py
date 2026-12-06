@@ -4,12 +4,11 @@ import re
 import secrets
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from clerk_auth import create_local_token
-from routes.deps import DEFAULT_ROLE, ENV, current_member, get_db
-from utils.common import new_id, now_iso
+from routes.deps import current_member, get_db
+from utils.common import now_iso
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 LANGUAGES = ("en", "mr", "hi")
@@ -79,46 +78,6 @@ class LoginIn(BaseModel):
 class MeUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     preferred_language: Literal[LANGUAGES]
-
-
-@router.post("/register", status_code=201)
-async def register(body: RegisterIn, request: Request):
-    db = get_db(request)
-    existing = await db.users.find_one({"email": body.email}, {"_id": 1})
-    if existing:
-        raise HTTPException(status_code=409, detail="An account with this email already exists")
-    admin_emails = request.app.state.settings.admin_emails
-    role = "admin" if body.email in admin_emails else DEFAULT_ROLE
-    now = now_iso()
-    user_doc = {
-        "user_id": f"local_{new_id()}",
-        "email": body.email,
-        "password_hash": _hash_password(body.password),
-        "role": role,
-        "preferred_language": body.preferred_language,
-        "env": ENV,
-        "created_at": now,
-        "updated_at": now,
-    }
-    await db.users.insert_one(dict(user_doc))
-    token = create_local_token(user_doc["user_id"], user_doc["email"], role)
-    return {"token": token, "user": await _me_payload(db, user_doc)}
-
-
-@router.post("/login")
-async def login(body: LoginIn, request: Request):
-    db = get_db(request)
-    user = await db.users.find_one({"email": body.email}, {"_id": 0})
-    if not user or not user.get("password_hash") or not _verify_password(body.password, user["password_hash"]):
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    if body.preferred_language and body.preferred_language != user.get("preferred_language"):
-        await db.users.update_one(
-            {"user_id": user["user_id"]},
-            {"$set": {"preferred_language": body.preferred_language, "updated_at": now_iso()}},
-        )
-        user["preferred_language"] = body.preferred_language
-    token = create_local_token(user["user_id"], user["email"], user["role"])
-    return {"token": token, "user": await _me_payload(db, user)}
 
 
 @router.get("/me")

@@ -102,10 +102,10 @@ export const SiteHeader = () => {
           {!isSignedIn ? (
             <div className="flex items-center gap-2">
               <Button asChild variant="outline" size="sm" className="h-9" data-testid="header-login-button">
-                <Link to="/login">{t("nav.login")}</Link>
+                <Link to="/sign-in">{t("nav.login")}</Link>
               </Button>
               <Button asChild size="sm" className="hidden h-9 sm:inline-flex" data-testid="header-register-button">
-                <Link to="/register">{t("nav.register")}</Link>
+                <Link to="/sign-up">{t("nav.register")}</Link>
               </Button>
             </div>
           ) : (
