@@ -1,0 +1,45 @@
+{
+  "summary": "Retest of the iteration-5 fixes on the public preview URL (API + Playwright as the Clerk test admin). Fixes 1, 1b, 2, 3, 4, 5 (mostly), 6 (partly), 7 and 8 work as described, and the quick regression passes (approve->activate->deactivate, conflicts tab, ELIGIBLE/NOT_ELIGIBLE/NEEDS_MORE_INFORMATION, reproduce identical). Backend: full suite 266 passed, 3 skipped. New live file test_phase3_review_fixes_live.py: 9/9 passed on the first clean run. Found 1 logic gap: once 'Applies to' is set, both contradictory mandatory rules can be ACTIVE, but the eligibility engine ignores applicability, so nobody qualifies. Also found 3 minor UI issues.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/admin/rules/{id}/activate + POST /api/admin/eligibility/evaluate", "issue": "Fix 2 can be bypassed by setting applicability. I edited Single Women 'Age above 45' to applicability='special component' (v2), approved it and activated it, then activated 'Age 18-45'. Both are now ACTIVE, as designed. But services/eligibility/* never reads condition.applicability: grep for 'applicab' finds nothing. It joins every mandatory rule with AND, so a 50-year-old woman gets NOT_ELIGIBLE (Age 18-45 FALSE, Age above 45 TRUE), and nobody can qualify. This is the outcome the activation guard was meant to prevent. Rules with different applicability should be evaluated as alternative components: the scheme qualifies if every rule with no applicability passes plus all rules of at least one component.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/admin/rules/{id}/edit", "issue": "If a correction was requested but the admin decides the rule is right, the only way to clear it is 'Correct rule', and that returns 422 'No changes given' unless a field changes. So the admin must make a fake edit or reject the rule. Consider letting the admin close the correction request with a note."},
+      {"endpoint": "activate() contradictory check", "issue": "This is a read-then-write check with no lock. Two activations sent at the same time could both pass. Low risk with a single admin."},
+      {"endpoint": "legacy data", "issue": "Construction Worker 'Registered 1+ year' (cc95e9da) is VERIFIED and still has an open correction_request (left over from iteration 5). Approve is correctly blocked (409, and the UI shows the hint). 'Re-run checks' would now move it to NEEDS_MANUAL_REVIEW."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "RuleBits GateList (gate 6)", "issue": "On rules checked before the fix, the 'Related:' link text says 'rule' instead of the rule name. The stored gate6 related_rules have no rule_name, and those rules are INACTIVE or approved, so their checks cannot be re-run. Example: Single Women Age 18-45 / Age above 45. Look up rule names when the rule detail is read (rule_detail route), or fall back to them in the UI.", "selector": "[data-testid^=gate6-related-]", "priority": "LOW"},
+      {"component": "AdminEligibilityPage ProfileBuilder onSaved", "issue": "Saving a new profile selects it automatically (setProfileId) but does not clear the previous profile's results. Profile B is selected while profile A's results are still shown. Picking a profile from the dropdown does clear them correctly. Fix: in onSaved, also call setEvaluation(null) and setRepro(null).", "selector": "[data-testid=evaluation-results]", "priority": "MEDIUM"},
+      {"component": "AdminEligibilityPage today()", "issue": "The default evaluation date uses new Date().toISOString(), which is the UTC date. Between 00:00 and 05:30 IST it shows yesterday. The UI always sends as_of, so the backend's India-date default (fix 8) never applies from the UI.", "selector": "[data-testid=evaluate-date]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Rule detail", "issues": ["When an admin uses 'Mark for manual review' on a rule whose gates all pass, the status is NEEDS MANUAL REVIEW, but the page never shows the admin's note (admin_review_flag.note); it is only in the audit trail. The open correction request does get an amber note, so show the review note the same way."]},
+      {"screen": "Rules dashboard stat cards", "issues": ["There are no INACTIVE or SUPERSEDED cards, so inactive rules (e.g. Single Women, Pre-Matric 'Girl student') are not counted anywhere at the top."]},
+      {"screen": "Eligibility test / profile builder", "issues": ["Still uses the browser's native date picker (input type=date), not the shadcn Calendar (carried over from iteration 5)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_phase3_review_fixes_live.py", "/app/backend/tests/test_phase3.py", "/app/backend/tests/test_phase3_public_api.py", "/app/test_reports/pytest/pytest_results.xml", "/app/test_reports/pytest/iter6_live.xml"],
+  "action_items": [
+    "HIGH: make the eligibility engine respect condition.applicability (rules with different applicability are alternative components, not ANDed together), or keep blocking activation of contradictory mandatory rules even when applicability differs",
+    "Clear evaluation/repro state in AdminEligibilityPage when a newly saved profile is auto-selected",
+    "Gate 6 'Related:' links: look up rule names when the page loads instead of relying on rule_name stored in gate details (older gates lack it)",
+    "Optional: show admin_review_flag.note on the rule detail page; let the admin close a correction request without a field change; default the evaluation date to the India (Asia/Kolkata) date in the UI; add INACTIVE/SUPERSEDED stat cards"
+  ],
+  "critical_code_review_comments": [
+    "activate(): the contradiction guard only catches identical-applicability pairs (compare_rules returns None when applicability differs), but evaluation ignores applicability, so the two disagree",
+    "AdminRuleDetailPage Actions: the `manual` checkbox state is not reset when the approve dialog closes, so reopening the dialog keeps it ticked",
+    "AdminEligibilityPage: the archive mutation has no onError toast",
+    "verify(): admin_flag handling and the approve() correction check are correct; edit() creates the new version through _new_rule with correction_request=None, which clears the flag as intended"
+  ],
+  "updated_files": ["/app/backend/tests/test_phase3_review_fixes_live.py"],
+  "success_rate": {"backend": "100% of tests (266 passed / 3 skipped; live 9/9). 1 logic gap found by an exploratory check", "frontend": "~85% (fixes 1, 1b, 2, 3, 4, 7 pass; fix 5 partial; fix 6 partial on older data)"},
+  "seed_data_creation": "No seed scripts were run. [SAMPLE] rules changed: Merit 'Scheduled Caste' -> marked for manual review -> manually approved (ADMIN_APPROVED). Widow 'Adult' -> NEEDS_MANUAL_REVIEW (admin flag). Widow 'Widow' -> correction requested -> v2 'Widow (corrected)' ADMIN_APPROVED. Farm 'Small or marginal farmer' -> correction requested -> v2 (applicability 'TEST_ component') VERIFIED. Single Women 'Age 18-45' v1 approved and INACTIVE; 'Age above 45' v2 (applicability 'special component', id 678ffacf-f902-44f7-ac8f-012cec091811) approved and INACTIVE, v1 SUPERSEDED. Pre-Matric 'Girl student' approved and INACTIVE. 4 TEST_iter6 profiles created and archived. Evaluation records were created through the evaluate endpoint.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Raise the mongod open-files limit before pytest (sudo prlimit ...), and write tokens to /tmp/tokens.json (clerk_test_users.py --tokens | tail -1). Run test_phase3_review_fixes_live.py with -n 0. It picks a spare VERIFIED rule for fix 1b and skips fix 2 now that the Single Women applicabilities differ. UI sign-in: /sign-in?__clerk_ticket=<fresh ticket>, a new ticket for each browser session. To retest the HIGH issue: activate Single Women 'Age 18-45' and 'Age above 45' v2 (special component), then evaluate {date_of_birth:'1976-01-01', gender:'female'}. It should not be NOT_ELIGIBLE because of the component rule. Afterwards, deactivate both."
+}

@@ -521,3 +521,54 @@ class TestReviewFixes:
                 return str(exc)
         msg = with_db(fn)
         assert "contradicts active mandatory rule" in msg
+
+
+class TestComponents:
+    def _r(self, i, cond):
+        return {"id": f"r{i}", "rule_key": f"k{i}", "version": 1, "condition": cond, "evidence": {}}
+
+    def test_applicability_components_are_alternatives(self):
+        s = {"id": "s", "name": "S"}
+        rules = [self._r(0, C("gender", "eq", "female")),
+                 self._r(1, {**C("age", "between", [18, 45]), "applicability": "general component"}),
+                 self._r(2, {**C("age", "gt", 45), "applicability": "special component"})]
+        r50 = evaluate_scheme(s, rules, {"gender": "female", "date_of_birth": "1976-01-01"}, AS_OF)
+        r30 = evaluate_scheme(s, rules, {"gender": "female", "date_of_birth": "1996-01-01"}, AS_OF)
+        man = evaluate_scheme(s, rules, {"gender": "male", "date_of_birth": "1996-01-01"}, AS_OF)
+        unk = evaluate_scheme(s, rules, {"gender": "female"}, AS_OF)
+        assert r50["status"] == ELIGIBLE and "special component" in r50["explanation"]
+        assert r30["status"] == ELIGIBLE and man["status"] == NOT_ELIGIBLE and unk["status"] == NEEDS_INFO
+        assert r50["components"] == {"general component": NOT_ELIGIBLE, "special component": ELIGIBLE}
+
+    def test_close_correction_without_change(self):
+        async def fn(db, svc, ids):
+            r = await rule_by_name(db, ids["divyang_scholar"], "UDID card")
+            await svc.request_correction(r["id"], ADMIN, "check this")
+            closed = await svc.close_correction(r["id"], ADMIN, "Checked: wording is correct")
+            again = await svc.reverify(r["id"], ADMIN)
+            return closed, again
+        closed, again = with_db(fn)
+        assert closed["correction_request"]["open"] is False and again["status"] == "VERIFIED"
+
+
+class TestComponentActivationGuard:
+    def test_base_rule_contradicting_component_rule_is_blocked(self):
+        async def fn(db, svc, ids):
+            c = await db.rule_conflicts.find_one({"scheme_id": ids["welfare_women"], "status": "open"}, {"_id": 0})
+            await svc.resolve_conflict(c["id"], ADMIN, "dismiss", "Different components of the scheme; both valid")
+            base = await rule_by_name(db, ids["welfare_women"], "Age 18-45")
+            above = await rule_by_name(db, ids["welfare_women"], "Age above 45")
+            special = await svc.edit(above["id"], ADMIN, {"applicability": "special component"}, "component")
+            await approve_activate(svc, base)
+            await svc.approve(special["id"], ADMIN)
+            try:
+                await svc.activate(special["id"], ADMIN)
+                blocked = False
+            except RuleError:
+                blocked = True
+            general = await svc.edit(base["id"], ADMIN, {"applicability": "general component"}, "component")
+            await approve_activate(svc, general)
+            ok = await svc.activate(special["id"], ADMIN)
+            return blocked, ok["status"]
+        blocked, status = with_db(fn)
+        assert blocked and status == "ACTIVE"

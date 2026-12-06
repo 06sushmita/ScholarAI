@@ -104,3 +104,11 @@ Reports are saved in `test-reports/phase0/`.
 
 ## MahaDBT 2.0 reconnaissance
 See `docs/MAHADBT_RECON.md`. Summary: the portal is `mahadbt2.maharashtra.gov.in`. It is **unreachable from the current hosting environment** (connection timeouts), and secondary sources indicate Details may require login. Both must be resolved before Phase 2.
+
+## Phase 3: rule verification and eligibility engine
+- AI drafts are imported per scheme into `eligibility_rules` and run through 7 gates (`services/verification/gates.py`): source, exact quotation, scheme association, section/page, condition & numbers, consistency/conflicts, admin approval.
+- Only `ACTIVE` rules approved by an admin are evaluated by the deterministic engine (`services/eligibility/engine.py`); the LLM is never involved.
+- Changed Details content pauses affected rules (scheme shows `UNDER_REVIEW`) and creates re-verification versions; history is never overwritten.
+- Admin UI: `/admin/rules`, `/admin/rules/:id`, `/admin/eligibility`.
+- SAMPLE data for development: `cd backend && python -m scripts.phase3_sample_data` (labelled `[SAMPLE]`, `*.invalid` URLs).
+- Tests: `cd backend && python -m pytest -q` (conftest raises the local dev mongod open-files limit automatically).

@@ -151,6 +151,11 @@ async def rule_detail(rule_id: str, request: Request, _: dict = Depends(admin_on
     db, svc = get_db(request), _svc(request)
     rule = await _call(svc.get(rule_id))
     ctx = await svc.load_context(rule)
+    for g in rule.get("gates") or []:  # older gate results stored no rule names
+        for rel in (g.get("details") or {}).get("related_rules") or []:
+            if not rel.get("rule_name"):
+                other = await db.eligibility_rules.find_one({"id": rel["rule_id"]}, {"_id": 0, "rule_name": 1})
+                rel["rule_name"] = (other or {}).get("rule_name")
     content = ctx.get("content")
     latest = None
     scheme = ctx.get("scheme") or {}
@@ -210,6 +215,11 @@ async def reject(rule_id: str, body: NoteIn, request: Request, admin: dict = Dep
 @router.post("/rules/{rule_id}/request-correction")
 async def request_correction(rule_id: str, body: NoteIn, request: Request, admin: dict = Depends(admin_only)):
     return await _call(_svc(request).request_correction(rule_id, admin, body.note))
+
+
+@router.post("/rules/{rule_id}/close-correction")
+async def close_correction(rule_id: str, body: NoteIn, request: Request, admin: dict = Depends(admin_only)):
+    return await _call(_svc(request).close_correction(rule_id, admin, body.note))
 
 
 @router.post("/rules/{rule_id}/manual-review")

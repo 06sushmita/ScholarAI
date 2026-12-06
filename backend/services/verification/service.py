@@ -2,6 +2,7 @@
 
 Every transition is atomic on the expected current status and written to rule_audit (+ the global audit_logs).
 """
+import asyncio
 import logging
 from typing import Optional
 
@@ -21,6 +22,7 @@ EDITABLE_FIELDS = ("rule_name", "description", "attribute", "operator", "value",
                    "quotation", "section_heading", "page_number")
 MANDATORY_MAP = {"mandatory": True, "optional": False}
 MAX_PEER_SCHEMES, MAX_PEER_PAGES = 2000, 20000
+_activation_locks: dict = {}  # per-scheme; the backend runs a single worker process
 
 
 class RuleError(Exception):
@@ -313,6 +315,20 @@ class RuleService:
 
     async def activate(self, rule_id, actor, note=None) -> dict:
         rule = await self.get(rule_id)
+        lock = _activation_locks.setdefault(rule["scheme_id"], asyncio.Lock())
+        async with lock:  # the contradiction check and the status change must not interleave
+            return await self._activate(rule_id, actor, note)
+
+    async def close_correction(self, rule_id, actor, note) -> dict:
+        """The admin decided no change is needed: close the request (kept in history); the rule stays in manual review."""
+        rule = await self.get(rule_id)
+        if not (rule.get("correction_request") or {}).get("open"):
+            raise RuleError("This rule has no open correction request")
+        req = {**rule["correction_request"], "open": False, "closed_by": actor["user_id"], "closed_at": now_iso(), "close_note": note}
+        return await self._transition(rule_id, [rule["status"]], {"$set": {"correction_request": req}}, actor, "correction_closed", note)
+
+    async def _activate(self, rule_id, actor, note=None) -> dict:
+        rule = await self.get(rule_id)
         if rule["status"] not in ("ADMIN_APPROVED", "INACTIVE") or not (rule.get("approval") or {}).get("approved_by"):
             raise RuleError(f"Only administrator-approved rules can be activated; this rule is {rule['status']}")
         if rule.get("paused_reason"):
@@ -327,7 +343,11 @@ class RuleService:
         if rule["condition"].get("mandatory"):
             async for other in self.db.eligibility_rules.find({"scheme_id": rule["scheme_id"], "status": "ACTIVE", "rule_key": {"$ne": rule["rule_key"]},
                                                                "condition.attribute": rule["condition"].get("attribute"), "condition.mandatory": True}, {"_id": 0}):
-                hit = compare_rules(rule, other)
+                a, b = norm(rule["condition"].get("applicability")), norm(other["condition"].get("applicability"))
+                if a and b and a != b:
+                    continue  # alternative components never apply together
+                same = {**other, "condition": {**other["condition"], "applicability": rule["condition"].get("applicability")}}
+                hit = compare_rules(rule, same)  # base rules (no component) apply to every component
                 if hit and hit[0] == "contradictory_conditions":
                     raise RuleError(f"Cannot activate: it contradicts active mandatory rule '{other.get('rule_name')}', so nobody could qualify. "
                                     "Set a different applicability (scheme component) or mark one of them optional first")

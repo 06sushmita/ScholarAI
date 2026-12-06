@@ -154,10 +154,10 @@ const ConflictsTab = () => {
 
 const Summary = ({ facets }) => {
   const cats = Object.entries(facets?.by_category || {});
-  const cols = ["VERIFIED", "NEEDS_MANUAL_REVIEW", "CONFLICT_DETECTED", "REJECTED", "ADMIN_APPROVED", "ACTIVE"];
+  const cols = ["VERIFIED", "NEEDS_MANUAL_REVIEW", "CONFLICT_DETECTED", "REJECTED", "ADMIN_APPROVED", "ACTIVE", "INACTIVE", "SUPERSEDED"];
   return (
     <div className="mb-6 space-y-4" data-testid="rules-summary">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
         {cols.map((s) => (
           <div key={s} className="rounded-lg border bg-white p-3" data-testid={`summary-${s}`}>
             <p className="text-xs text-muted-foreground">{s.replace(/_/g, " ").toLowerCase()}</p>

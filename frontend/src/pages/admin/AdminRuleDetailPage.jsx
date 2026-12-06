@@ -125,10 +125,11 @@ const Actions = ({ rule }) => {
       {head && [...REVIEWABLE, "REJECTED"].includes(s) && <Button size="sm" variant="outline" onClick={() => go(() => ruleService.verify(rule.id), "Checks re-run")} disabled={m.isPending || (s === "REJECTED" && rule.rejected_by !== "verification_gates") || s === "ADMIN_APPROVED"} data-testid="action-verify">Re-run checks</Button>}
       {head && s !== "SUPERSEDED" && <Button size="sm" variant="outline" onClick={() => setDlg("edit")} data-testid="action-edit">Correct rule</Button>}
       {head && [...REVIEWABLE, "REJECTED"].includes(s) && <Button size="sm" variant="outline" onClick={() => setDlg("correction")} data-testid="action-request-correction">Request correction</Button>}
+      {correctionOpen && <Button size="sm" variant="outline" onClick={() => setDlg("close-correction")} data-testid="action-close-correction">Close correction request</Button>}
       {head && REVIEWABLE.includes(s) && s !== "NEEDS_MANUAL_REVIEW" && <Button size="sm" variant="outline" onClick={() => setDlg("manual")} data-testid="action-manual-review">Mark for manual review</Button>}
       {REVIEWABLE.includes(s) && <Button size="sm" variant="destructive" onClick={() => setDlg("reject")} data-testid="action-reject">Reject</Button>}
 
-      <NoteDialog open={dlg === "approve"} onClose={() => setDlg(null)} title="Approve this rule" confirm="Approve" testId="approve-dialog" pending={m.isPending}
+      <NoteDialog open={dlg === "approve"} onClose={() => { setDlg(null); setManual(false); }} title="Approve this rule" confirm="Approve" testId="approve-dialog" pending={m.isPending}
         minLength={s === "NEEDS_MANUAL_REVIEW" ? 10 : 0} blocked={s === "NEEDS_MANUAL_REVIEW" && !manual}
         onSubmit={(note) => go(() => ruleService.approve(rule.id, { note: note || null, manual_verification: manual }), "Rule approved")}>
         {s === "NEEDS_MANUAL_REVIEW" && (
@@ -141,6 +142,8 @@ const Actions = ({ rule }) => {
         onSubmit={(note) => go(() => ruleService.reject(rule.id, note), "Rule rejected")} />
       <NoteDialog open={dlg === "correction"} onClose={() => setDlg(null)} title="Request a correction" confirm="Request" testId="correction-dialog" pending={m.isPending}
         onSubmit={(note) => go(() => ruleService.requestCorrection(rule.id, note), "Correction requested")} />
+      <NoteDialog open={dlg === "close-correction"} onClose={() => setDlg(null)} title="Close the correction request (no change needed)" confirm="Close request" testId="close-correction-dialog" pending={m.isPending}
+        onSubmit={(note) => go(() => ruleService.closeCorrection(rule.id, note), "Correction request closed")} />
       <NoteDialog open={dlg === "manual"} onClose={() => setDlg(null)} title="Mark for manual review" confirm="Mark" testId="manual-dialog" pending={m.isPending}
         onSubmit={(note) => go(() => ruleService.manualReview(rule.id, note), "Marked for manual review")} />
       <NoteDialog open={dlg === "deactivate"} onClose={() => setDlg(null)} title="Deactivate this rule" confirm="Deactivate" testId="deactivate-dialog" pending={m.isPending}
@@ -235,6 +238,8 @@ const History = ({ items }) => (
   </ol>
 );
 
+const s_ = (rule) => rule.status === "NEEDS_MANUAL_REVIEW";
+
 export default function AdminRuleDetailPage() {
   const { ruleId } = useParams();
   const q = useQuery({ queryKey: ["rules", "detail", ruleId], queryFn: () => ruleService.detail(ruleId) });
@@ -256,6 +261,7 @@ export default function AdminRuleDetailPage() {
             {rule.paused_reason && <span className="text-xs text-amber-800" data-testid="rule-paused">Paused: {rule.paused_reason.replace(/_/g, " ")}</span>}
           </div>
           <div className="mt-2"><ConditionText c={rule.condition} className="text-sm" /></div>
+          {rule.admin_review_flag?.note && s_(rule) && <p className="mt-2 rounded-md bg-amber-50 p-2 text-xs text-amber-900" data-testid="rule-review-flag">Marked for manual review: {rule.admin_review_flag.note}</p>}
           {rule.correction_request?.open && <p className="mt-2 rounded-md bg-amber-50 p-2 text-xs text-amber-900">Correction requested: {rule.correction_request.note}</p>}
           {openConflicts.length > 0 && <p className="mt-2 rounded-md bg-red-50 p-2 text-xs text-red-800" data-testid="rule-open-conflict">Open conflict: {openConflicts.map((c) => c.kind.replace(/_/g, " ")).join(", ")} — resolve it on the Conflicts tab of the rules page.</p>}
           {rule.approval?.approved_at && <p className="mt-2 text-xs text-muted-foreground" data-testid="rule-approval">Approved by {rule.approval.approved_by_email || rule.approval.approved_by} on {formatDateTime(rule.approval.approved_at)}{rule.approval.manual_verification && " (manual verification)"}</p>}

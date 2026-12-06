@@ -15,7 +15,7 @@ import { formatDateTime } from "@/utils/format";
 const GROUPS_FOR = { school_student: ["common", "student"], college_student: ["common", "student"], farmer: ["common", "farmer"],
   pensioner: ["common", "pensioner"], divyang: ["common", "divyang"], woman: ["common", "welfare"], labour_worker: ["common", "welfare"] };
 const GROUP_LABEL = { common: "General", student: "Education", farmer: "Farming", pensioner: "Pension / special assistance", divyang: "Disability", welfare: "Women, labour & welfare" };
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); // India date, YYYY-MM-DD
 const cls = "h-9 rounded-md border bg-white px-2 text-sm";
 
 const AttrInput = ({ a, value, onChange }) => {
@@ -69,6 +69,7 @@ const ResultCard = ({ r }) => (
       <div className="flex items-center gap-2">{r.data_provenance === "sample" && <ProvenanceBadge kind="sample" />}<RuleStatus status={r.status} testId={`result-status-${r.scheme_id}`} /></div>
     </div>
     <p className="mt-2 text-sm" data-testid={`result-explanation-${r.scheme_id}`}>{r.explanation}</p>
+    {r.components && <p className="mt-1 text-xs text-muted-foreground" data-testid={`result-components-${r.scheme_id}`}>Components: {Object.entries(r.components).map(([k, v]) => `${k} — ${v.replace(/_/g, " ").toLowerCase()}`).join(" · ")}</p>}
     {r.conditions.length > 0 && (
       <details className="mt-2">
         <summary className="cursor-pointer text-xs font-medium text-primary">Conditions and evidence ({r.conditions.length}) · rules {r.conditions.map((c) => `${c.rule_name || c.attribute} v${c.rule_version}`).join(", ")}</summary>
@@ -98,7 +99,8 @@ export default function AdminEligibilityPage() {
   const run = useMutation({ mutationFn: () => eligibilityService.evaluate({ profile_id: profileId, category: category || null, as_of: asOf }),
     onSuccess: (d) => { setEvaluation(d); setRepro(null); }, onError: (e) => toast.error(normalizeError(e).message) });
   const rep = useMutation({ mutationFn: () => eligibilityService.reproduce(evaluation.id), onSuccess: setRepro, onError: (e) => toast.error(normalizeError(e).message) });
-  const archive = useMutation({ mutationFn: (id) => eligibilityService.archiveProfile(id), onSuccess: () => { setProfileId(""); setEvaluation(null); setRepro(null); toast.success("Profile archived"); qc.invalidateQueries({ queryKey: ["elig", "profiles"] }); } });
+  const archive = useMutation({ mutationFn: (id) => eligibilityService.archiveProfile(id), onSuccess: () => { setProfileId(""); setEvaluation(null); setRepro(null); toast.success("Profile archived"); qc.invalidateQueries({ queryKey: ["elig", "profiles"] }); },
+    onError: (e) => toast.error(normalizeError(e).message) });
   const selected = useMemo(() => profiles.data?.items.find((p) => p.id === profileId), [profiles.data, profileId]);
   if (reg.isLoading) return <LoadingState />;
   if (reg.isError) return <ErrorState title="Could not load" message={normalizeError(reg.error).message} onRetry={reg.refetch} />;
@@ -107,7 +109,7 @@ export default function AdminEligibilityPage() {
       <PageHeader title="Eligibility test" description="Check any beneficiary profile against active, administrator-approved rules. The result is calculated by fixed rules on the server — AI is never used to decide eligibility." />
       <div className="grid gap-6 lg:grid-cols-[420px_1fr]">
         <div className="space-y-4">
-          <ProfileBuilder registry={reg.data} onSaved={(p) => { qc.invalidateQueries({ queryKey: ["elig", "profiles"] }); setProfileId(p.id); }} />
+          <ProfileBuilder registry={reg.data} onSaved={(p) => { qc.invalidateQueries({ queryKey: ["elig", "profiles"] }); setProfileId(p.id); setEvaluation(null); setRepro(null); }} />
         </div>
         <div className="space-y-4">
           <div className="rounded-lg border bg-white p-4" data-testid="evaluate-panel">

@@ -105,7 +105,7 @@ backend:
     file: "backend/services/verification/service.py"
     stuck_count: 0
     priority: "high"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: true
         agent: "main"
@@ -116,7 +116,7 @@ backend:
     file: "backend/services/eligibility/engine.py, routes/admin_eligibility.py, routes/admin_rules.py"
     stuck_count: 0
     priority: "high"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: true
         agent: "main"
@@ -125,11 +125,11 @@ backend:
 frontend:
   - task: "Admin rule verification dashboard (/admin/rules, /admin/rules/:id) and eligibility test (/admin/eligibility)"
     implemented: true
-    working: "NA"
+    working: true
     file: "frontend/src/pages/admin/AdminRulesPage.jsx, AdminRuleDetailPage.jsx, AdminEligibilityPage.jsx"
     stuck_count: 0
     priority: "high"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: "NA"
         agent: "main"

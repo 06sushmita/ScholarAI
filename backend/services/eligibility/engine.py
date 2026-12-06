@@ -7,7 +7,7 @@ import json
 from datetime import date
 
 from services.eligibility.attributes import ATTRIBUTES, OPS_BY_TYPE, resolve_value
-from utils.common import sha256
+from utils.common import normalize_text, sha256
 
 TRUE, FALSE, UNKNOWN = "TRUE", "FALSE", "UNKNOWN"
 ELIGIBLE, NOT_ELIGIBLE, NEEDS_INFO = "ELIGIBLE", "NOT_ELIGIBLE", "NEEDS_MORE_INFORMATION"
@@ -97,14 +97,14 @@ def _condition_text(c: dict) -> str:
 def evaluate_scheme(scheme: dict, rules: list, attrs: dict, as_of: date, paused: bool = False) -> dict:
     """Mandatory FALSE -> NOT_ELIGIBLE; else mandatory UNKNOWN -> NEEDS_MORE_INFORMATION; else ELIGIBLE.
     Optional conditions are reported but never decide the outcome."""
-    base = {"scheme_id": scheme["id"], "scheme_name": scheme.get("name"), "category": scheme.get("category"),
+    base_info = {"scheme_id": scheme["id"], "scheme_name": scheme.get("name"), "category": scheme.get("category"),
             "department": scheme.get("department"), "data_provenance": scheme.get("data_provenance"),
             "rule_versions": sorted(f"{r['rule_key']}@v{r['version']}" for r in rules)}
     if paused:
-        return {**base, "status": UNDER_REVIEW, "conditions": [], "satisfied": [], "not_satisfied": [], "missing_information": [],
+        return {**base_info, "status": UNDER_REVIEW, "conditions": [], "satisfied": [], "not_satisfied": [], "missing_information": [],
                 "optional": [], "explanation": "This scheme's source content changed; its rules are paused until an administrator re-verifies them. No result is given."}
     if not rules:
-        return {**base, "status": NO_RULES, "conditions": [], "satisfied": [], "not_satisfied": [], "missing_information": [],
+        return {**base_info, "status": NO_RULES, "conditions": [], "satisfied": [], "not_satisfied": [], "missing_information": [],
                 "optional": [], "explanation": "No administrator-approved active rules exist for this scheme yet, so no result is given."}
     conds = []
     for r in sorted(rules, key=lambda x: (x["rule_key"], x["version"])):
@@ -115,18 +115,22 @@ def evaluate_scheme(scheme: dict, rules: list, attrs: dict, as_of: date, paused:
         conds.append({"rule_id": r["id"], "rule_key": r["rule_key"], "rule_version": r["version"], "rule_name": r.get("rule_name"),
                       "attribute": c["attribute"], "operator": c["operator"], "expected_value": c.get("value"), "unit": c.get("unit"),
                       "mandatory": bool(c.get("mandatory")), "result": outcome, "reason": reason,
+                      "component": normalize_text(c.get("applicability")) or None,
                       "profile_value": value if present else None, "condition_text": _condition_text(c),
                       "evidence": {k: ev.get(k) for k in ("source_type", "source_url", "quotation", "section_heading", "page_number",
                                                           "source_content_version", "document_id", "source_record_id")}})
     mandatory = [c for c in conds if c["mandatory"]]
-    if any(c["result"] == FALSE for c in mandatory):
-        status = NOT_ELIGIBLE
-    elif any(c["result"] == UNKNOWN for c in mandatory):
-        status = NEEDS_INFO
-    elif mandatory:
-        status = ELIGIBLE
-    else:
-        status = NEEDS_INFO  # only optional rules approved -> nothing mandatory to confirm eligibility
+    base = [c for c in mandatory if not c["component"]]
+    components = sorted({c["component"] for c in mandatory if c["component"]})
+    # Rules without a component always apply. Each named component (approved "applicability") is an alternative path:
+    # the scheme is satisfied by the base rules plus ALL rules of at least ONE component.
+    paths = {comp: base + [c for c in mandatory if c["component"] == comp] for comp in components} or {None: base}
+    path_status = {comp: _combine(cs) for comp, cs in paths.items()}
+    order = [ELIGIBLE, NEEDS_INFO, NOT_ELIGIBLE]
+    best = min(path_status, key=lambda k: (order.index(path_status[k]), k or ""))
+    status = path_status[best] if mandatory else NEEDS_INFO  # only optional rules approved -> nothing mandatory to confirm
+    if components:  # report against the best path so the explanation matches the decision
+        mandatory = paths[best]
     sat = [c["condition_text"] for c in mandatory if c["result"] == TRUE]
     unsat = [c["condition_text"] for c in mandatory if c["result"] == FALSE]
     missing = sorted({(ATTRIBUTES.get(c["attribute"]) or {}).get("label", c["attribute"]) for c in mandatory
@@ -142,8 +146,18 @@ def evaluate_scheme(scheme: dict, rules: list, attrs: dict, as_of: date, paused:
         expl = "Only optional conditions are approved for this scheme, so eligibility cannot be confirmed."
     else:
         expl = f"Eligible: all {len(mandatory)} mandatory condition(s) are met — " + "; ".join(sat) + "."
-    return {**base, "status": status, "conditions": conds, "satisfied": sat, "not_satisfied": unsat,
+    if components:
+        expl += f" Scheme components: {', '.join(components)}; " + (f"best match: {best}." if best else "")
+    return {**base_info, "status": status, "conditions": conds, "components": {k or "all": v for k, v in path_status.items()} if components else None, "satisfied": sat, "not_satisfied": unsat,
             "missing_information": missing, "optional": optional, "explanation": expl}
+
+
+def _combine(conds: list) -> str:
+    if any(c["result"] == FALSE for c in conds):
+        return NOT_ELIGIBLE
+    if any(c["result"] == UNKNOWN for c in conds):
+        return NEEDS_INFO
+    return ELIGIBLE if conds else NEEDS_INFO
 
 
 def result_hash(attrs: dict, as_of: date, results: list) -> str:

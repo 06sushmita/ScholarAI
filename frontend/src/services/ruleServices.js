@@ -15,6 +15,7 @@ export const ruleService = {
   approve: (id, body) => post(`/admin/rules/${id}/approve`, body),
   reject: (id, note) => post(`/admin/rules/${id}/reject`, { note }),
   requestCorrection: (id, note) => post(`/admin/rules/${id}/request-correction`, { note }),
+  closeCorrection: (id, note) => post(`/admin/rules/${id}/close-correction`, { note }),
   manualReview: (id, note) => post(`/admin/rules/${id}/manual-review`, { note }),
   edit: (id, body) => post(`/admin/rules/${id}/edit`, body),
   activate: (id, note) => post(`/admin/rules/${id}/activate`, note ? { note } : {}),
