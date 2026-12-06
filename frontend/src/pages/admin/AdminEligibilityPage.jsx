@@ -80,7 +80,7 @@ export const ResultCard = ({ r }) => (
   <div className="rounded-lg border bg-white p-4" data-testid={`result-${r.scheme_id}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><p className="text-sm font-semibold">{r.scheme_name}</p><p className="text-xs text-muted-foreground">{r.category} · {r.department}</p></div>
-      <div className="flex items-center gap-2">{r.data_provenance === "sample" && <ProvenanceBadge kind="sample" />}<RuleStatus status={r.status} testId={`result-status-${r.scheme_id}`} /></div>
+      <div className="flex flex-wrap items-center gap-2">{r.data_provenance === "sample" && <ProvenanceBadge kind="sample" />}<RuleStatus status={r.status} testId={`result-status-${r.scheme_id}`} /></div>
     </div>
     <p className="mt-2 text-sm" data-testid={`result-explanation-${r.scheme_id}`}>{r.explanation}</p>
     <ConditionSummary r={r} />

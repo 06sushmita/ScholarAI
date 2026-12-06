@@ -1,5 +1,5 @@
-"""Signed-in user eligibility check for one scheme (deterministic engine, active approved rules only)."""
-from datetime import datetime
+"""Signed-in user eligibility check (age is derived from date_of_birth; send date_of_birth, not age) for one scheme (deterministic engine, active approved rules only)."""
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from typing import Any, Literal
 
@@ -29,6 +29,9 @@ async def attributes(_: dict = Depends(require_user)):
 @router.post("/check")
 async def check(body: CheckIn, request: Request, user: dict = Depends(require_user)):
     db = get_db(request)
+    since = (datetime.now(ZoneInfo("UTC")) - timedelta(minutes=1)).isoformat()
+    if await db.eligibility_evaluations.count_documents({"created_by": user["user_id"], "created_at": {"$gte": since}}) >= 20:
+        raise HTTPException(status_code=429, detail="Too many checks in a minute. Please wait a moment and try again.")
     if not await db.scholarships.find_one({"id": body.scheme_id}, {"_id": 1}):
         raise HTTPException(status_code=404, detail="Scheme not found")
     try:

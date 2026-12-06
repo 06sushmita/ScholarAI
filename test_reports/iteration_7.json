@@ -1,0 +1,29 @@
+{
+  "summary": "Phase 4 focused validation (TEST A-G). Backend: new pytest file with 12 tests, all pass. Frontend (Playwright with Clerk tickets, desktop 1920 + mobile 390): /schemes category dropdown lists all 6 categories and filters correctly (Farmer -> 2 schemes); scheme detail shows category, details URL, content sections and documents section; signed-out user sees elig-sign-in only, no form; signed-in student sees form and gets ResultCard with name, status, explanation, 3 summary boxes and expandable conditions with quotations and source links. All 3 outcomes on Old Age Pension work in API and UI (ELIGIBLE / NOT_ELIGIBLE / NEEDS_MORE_INFORMATION). Micro Irrigation (VERIFIED rules only) returns NO_ACTIVE_RULES/UNDER_REVIEW with no conditions. Authz: 401 with no token, 403 for a student on admin endpoints, admin endpoints still OK, and a student on /admin/rules sees 'Not allowed'. Admin rule detail still shows evidence and the Approve/Reject buttons (not clicked). One mobile bug found and fixed: the status badge overflowed the ResultCard (page scrollWidth 422 > 390).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ResultCard (AdminEligibilityPage.jsx)", "issue": "FIXED: on 390px the badge row (Sample + 'NEEDS MORE INFORMATION') did not wrap, so the badge was clipped and the page scrolled sideways. Added flex-wrap; scrollWidth is now 390.", "selector": "[data-testid^=result-status-]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Scheme detail eligibility form", "issues": ["The beneficiary type defaults to 'college student' on every scheme, so on a pension scheme the relevant fields (pension, age) are hidden until the user changes the type. Consider defaulting from the scheme category."]},
+      {"screen": "Admin mobile bottom nav (390px)", "issues": ["The 'Scheme monitor' label is cut off at the right edge; there are too many admin items for the bar."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_phase4_user_eligibility.py", "/app/test_reports/pytest/phase4.xml"],
+  "action_items": [
+    "Optional: default elig-type from the scheme category",
+    "Optional: make the admin mobile bottom nav scroll or move its overflow items into a 'More' menu"
+  ],
+  "critical_code_review_comments": [
+    "Each /api/eligibility/check stores an evaluation document per call with no rate limit, so a signed-in user can fill the DB. Consider throttling it (the DB is already under disk pressure).",
+    "The API rejects 'age' with 422 because age is derived from date_of_birth. That is correct, but API consumers should be told about it in the docs."
+  ],
+  "updated_files": ["/app/frontend/src/pages/admin/AdminEligibilityPage.jsx (flex-wrap on badge row)", "/app/backend/tests/test_phase4_user_eligibility.py (new)"],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "100% after 1 minor fix"},
+  "seed_data_creation": "No rule states changed. The eligibility checks run during testing created evaluation records for the test student and admin users (normal app behaviour).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Pension scheme id 8ff3016e-...; its ACTIVE rules are receives_other_pension is_false, annual_family_income < 21000 and age >= 65. Age must be sent as date_of_birth. Tokens: python scripts/clerk_test_users.py --tokens (or --tickets for UI). Run: pytest tests/test_phase4_user_eligibility.py (reads /tmp/tok.json if present, otherwise generates it)."
+}

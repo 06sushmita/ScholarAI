@@ -8,9 +8,12 @@ import { AttrInput, GROUPS_FOR, GROUP_LABEL, ResultCard } from "@/pages/admin/Ad
 import { userEligibilityService } from "@/services/ruleServices";
 import { normalizeError } from "@/services/apiClient";
 
-const Form = ({ schemeId }) => {
+const TYPE_FOR = { "School Student": "school_student", "College Student": "college_student", Farmer: "farmer",
+  "Pensioner / Special Assistance": "pensioner", Divyang: "divyang", "Women Empowerment, Labour and Other Welfare": "woman" };
+
+const Form = ({ schemeId, category }) => {
   const reg = useQuery({ queryKey: ["user-elig-attrs"], queryFn: userEligibilityService.attributes });
-  const [type, setType] = useState("college_student");
+  const [type, setType] = useState(TYPE_FOR[category] || "other");
   const [attrs, setAttrs] = useState({});
   const check = useMutation({ mutationFn: () => userEligibilityService.check({ scheme_id: schemeId, beneficiary_type: type, attributes: attrs }),
     onError: (e) => toast.error(normalizeError(e).message) });
@@ -39,7 +42,7 @@ const Form = ({ schemeId }) => {
   );
 };
 
-export const EligibilityCheck = ({ schemeId }) => {
+export const EligibilityCheck = ({ schemeId, category }) => {
   const { isLoaded, isSignedIn } = useAuth();
   return (
     <section className="rounded-lg border border-primary/30 bg-white p-5" data-testid="eligibility-check">
@@ -47,7 +50,7 @@ export const EligibilityCheck = ({ schemeId }) => {
       <p className="mt-1 text-sm text-muted-foreground">Fill in what you know and leave the rest empty; nothing is assumed. The result is worked out by fixed rules that an administrator has approved, never by AI.</p>
       {isLoaded && !isSignedIn && (
         <div className="mt-3"><SignInButton><Button size="sm" data-testid="elig-sign-in">Sign in to check eligibility</Button></SignInButton></div>)}
-      {isLoaded && isSignedIn && <Form schemeId={schemeId} />}
+      {isLoaded && isSignedIn && <Form schemeId={schemeId} category={category} />}
     </section>
   );
 };

@@ -14,7 +14,7 @@ export const MobileTabBar = () => {
         const Icon = ICONS[key];
         return (
           <NavLink key={key} to={to} end={end} data-testid={`nav-mobile-${key}-tab`}
-            className={({ isActive }) => `flex min-h-[56px] min-w-[76px] flex-1 flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium ${isActive ? "text-primary" : "text-muted-foreground"}`}>
+            className={({ isActive }) => `flex min-h-[56px] min-w-[84px] flex-1 shrink-0 flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium ${isActive ? "text-primary" : "text-muted-foreground"}`}>
             <Icon className="h-5 w-5" aria-hidden="true" />
             <span className="whitespace-nowrap">{label}</span>
           </NavLink>

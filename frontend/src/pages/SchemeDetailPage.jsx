@@ -47,7 +47,7 @@ export default function SchemeDetailPage() {
         {content && <p className="mt-2 text-xs text-muted-foreground">Content version {content.version}, extracted {formatDateTime(content.extracted_at)}</p>}
         {scheme.failure_reason && <p className="mt-2 text-red-800" data-testid="scheme-failure-reason">Last attempt failed: {scheme.failure_reason}</p>}
       </section>
-      <EligibilityCheck schemeId={schemeId} />
+      <EligibilityCheck schemeId={schemeId} category={scheme.category} />
       <section className="rounded-lg border bg-white p-5" data-testid="scheme-content">
         <h2 className="text-base font-semibold">Details page content (original text)</h2>
         {!content && <p className="mt-2 text-sm text-muted-foreground">No content has been extracted from the Details page yet.</p>}
