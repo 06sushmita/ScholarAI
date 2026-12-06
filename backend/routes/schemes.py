@@ -42,7 +42,9 @@ async def get_scheme(scheme_id: str, request: Request):
     scheme = await db.scholarships.find_one({"id": scheme_id}, PUBLIC_FIELDS)
     if scheme is None:
         raise HTTPException(status_code=404, detail="Scheme not found")
-    content = await db.scheme_extracted_content.find_one({"scheme_id": scheme_id}, {"_id": 0}, sort=[("version", -1)])
+    content = None
+    if scheme.get("latest_content_version"):
+        content = await db.scheme_extracted_content.find_one({"scheme_id": scheme_id, "version": scheme["latest_content_version"]}, {"_id": 0})
     documents = await db.documents.find({"scheme_id": scheme_id}, {"_id": 0}).sort("discovered_at", 1).to_list(200)
     return {"scheme": scheme, "content": content, "documents": documents}
 

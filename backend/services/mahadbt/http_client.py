@@ -5,7 +5,7 @@ import time
 import urllib.robotparser
 from dataclasses import dataclass, field
 from typing import Optional
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -15,6 +15,7 @@ from utils.source_policy import is_allowed_source, is_gr_link
 USER_AGENT = "MaharashtraScholarshipAssistant/0.2 (eligibility research; respectful crawler)"
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 MAX_RETRY_AFTER_SECONDS = 60
+MAX_REDIRECTS = 5
 _LOGIN_PATH_RE = re.compile(r"(login|signin|sign-in|logon|auth)", re.IGNORECASE)
 _PASSWORD_INPUT_RE = re.compile(r"<input[^>]+type=[\"']?password", re.IGNORECASE)
 _CAPTCHA_RE = re.compile(r"captcha", re.IGNORECASE)
@@ -61,7 +62,7 @@ class PoliteFetcher:
     async def __aenter__(self):
         self._client = httpx.AsyncClient(
             headers={"User-Agent": USER_AGENT, "Accept-Language": "en-IN,en;q=0.9"},
-            timeout=self._s.mahadbt_timeout_seconds, follow_redirects=True, transport=self._transport)
+            timeout=self._s.mahadbt_timeout_seconds, follow_redirects=False, transport=self._transport)
         return self
 
     async def __aexit__(self, *exc):
@@ -70,6 +71,8 @@ class PoliteFetcher:
     async def load_robots(self) -> str:
         """Returns 'parsed' or 'absent'; raises RobotsUnavailable so the caller stops crawling."""
         res = await self._get(f"{self._s.mahadbt_base_url}/robots.txt", check_robots=False)
+        if res.error and res.status_code != 404:
+            raise RobotsUnavailable(res.error)
         parser = urllib.robotparser.RobotFileParser()
         if res.status_code == 200:
             parser.parse(res.text.splitlines())
@@ -99,6 +102,25 @@ class PoliteFetcher:
             await self._sleep(wait)
         self._last_request = time.monotonic()
 
+    async def _follow(self, url: str, check_robots: bool, result: FetchResult):
+        """GET with manual redirects: every hop is checked against GR, host and robots rules before it is requested."""
+        current, result.redirects = url, []
+        for _ in range(MAX_REDIRECTS + 1):
+            resp = await self._client.get(current)
+            if not resp.is_redirect:
+                return resp, current
+            nxt = urljoin(current, resp.headers.get("location", ""))
+            result.redirects.append(nxt)
+            if is_gr_link(nxt):
+                return None, "redirect_to_gr_blocked"
+            if not is_allowed_source(nxt):
+                return None, "redirect_outside_allowed_host"
+            if check_robots and not self.robots_allows(nxt):
+                return None, "redirect_disallowed_by_robots"
+            current = nxt
+            await self._throttle()
+        return None, "too_many_redirects"
+
     async def _get(self, url: str, check_robots: bool) -> FetchResult:
         if check_robots and not self.robots_allows(url):
             return FetchResult(url=url, error="disallowed_by_robots", blocked_by_policy=True)
@@ -107,14 +129,17 @@ class PoliteFetcher:
             await self._throttle()
             result.attempts = attempt + 1
             try:
-                resp = await self._client.get(url)
+                resp, final = await self._follow(url, check_robots, result)
             except httpx.HTTPError as exc:
                 result.error, result.retryable = type(exc).__name__, True
                 await self._sleep(min(2 ** attempt, 30))
                 continue
+            if resp is None:
+                result.error, result.blocked_by_policy, result.retryable = final, True, False
+                result.final_url = result.redirects[-1] if result.redirects else None
+                return result
             result.status_code = resp.status_code
-            result.final_url = str(resp.url)
-            result.redirects = [str(r.url) for r in resp.history]
+            result.final_url = final
             result.content_type = resp.headers.get("content-type")
             result.text = resp.text if "html" in (result.content_type or "") or "text" in (result.content_type or "") else ""
             if resp.status_code in RETRYABLE_STATUS:
@@ -131,8 +156,7 @@ class PoliteFetcher:
                 continue
             result.retryable = False
             result.error = None if resp.status_code == 200 else f"http_{resp.status_code}"
-            if resp.status_code == 200 and (
-                    (result.final_url != url and not is_allowed_source(result.final_url)) or detect_login_wall(result.final_url, result.text)):
+            if resp.status_code == 200 and detect_login_wall(result.final_url, result.text):
                 result.login_required = True
                 result.error = "login_required"
             return result

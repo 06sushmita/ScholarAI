@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useAuth } from "@clerk/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -29,16 +30,17 @@ const Field = ({ f, value, onChange }) => (
 
 export default function ProfilePage() {
   const qc = useQueryClient();
-  const query = useQuery({ queryKey: ["profile"], queryFn: profileService.get, retry: false });
+  const { userId } = useAuth();
+  const query = useQuery({ queryKey: ["profile", userId], queryFn: profileService.get, retry: false });
   const notFound = query.isError && query.error?.response?.status === 404;
   const exists = !!query.data;
   const [form, setForm] = useState(toForm(null));
-  useEffect(() => { if (query.data) setForm(toForm(query.data)); }, [query.data]);
+  useEffect(() => { setForm(toForm(query.data || null)); }, [query.data, userId]);
 
   const save = useMutation({
     mutationFn: () => (exists ? profileService.update(fromForm(form, true)) : profileService.create(fromForm(form, false))),
     onSuccess: (data) => {
-      qc.setQueryData(["profile"], data);
+      qc.setQueryData(["profile", userId], data);
       qc.invalidateQueries({ queryKey: ["me"] });
       toast.success(exists ? "Profile updated" : "Profile created");
     },

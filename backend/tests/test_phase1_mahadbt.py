@@ -263,3 +263,70 @@ class TestSourceCompliance:
                 return await f.fetch("https://gr.maharashtra.gov.in/a.pdf"), await f.fetch(f"{BASE}/doc.pdf", label="GR"), await f.fetch("https://example.com/x")
         a, b, c = _run(go())
         assert a.error == b.error == "gr_link_blocked" and c.error == "outside_allowed_host"
+
+    @pytest.mark.parametrize("url,label", [(f"{BASE}/documents/GR/2019.pdf", "Download"), (f"{BASE}/d.pdf", "Download GR dated 01/01/2019"),
+                                           (f"{BASE}/x/scheme_GR.pdf", ""), (f"{BASE}/file?type=gr&id=1", ""),
+                                           (f"{BASE}/a", "View Government Resolution"), (f"{BASE}/a", "शासन निर्णय पहा")])
+    def test_descriptive_gr_links_detected(self, url, label):
+        from utils.source_policy import is_gr_link
+        assert is_gr_link(url, label)
+
+    @pytest.mark.parametrize("url,label", [(f"{BASE}/scheme/graduate/details", "Details"), (f"{BASE}/docs/guidelines.pdf", "Scheme guidelines"),
+                                           (f"{BASE}/SchemeData?str=E9DDFA", "Agriculture Grant details")])
+    def test_non_gr_links_allowed(self, url, label):
+        from utils.source_policy import is_gr_link
+        assert not is_gr_link(url, label)
+
+    @pytest.mark.parametrize("location,error", [("https://gr.maharashtra.gov.in/a.pdf", "redirect_to_gr_blocked"),
+                                                (f"{BASE}/docs/GR/a.pdf", "redirect_to_gr_blocked"),
+                                                ("https://other.example/x", "redirect_outside_allowed_host"),
+                                                (f"{BASE}/private/x", "redirect_disallowed_by_robots")])
+    def test_redirect_destination_checked_before_request(self, phase1_settings, location, error):
+        from services.mahadbt.http_client import PoliteFetcher
+        seen = []
+
+        def handler(request):
+            seen.append(str(request.url))
+            if request.url.path == "/robots.txt":
+                return httpx.Response(200, text="User-agent: *\nDisallow: /private\n")
+            if request.url.path == "/scheme/a/details":
+                return httpx.Response(302, headers={"location": location})
+            return httpx.Response(200, text="should never be fetched")
+
+        async def go():
+            async with PoliteFetcher(phase1_settings, transport=httpx.MockTransport(handler), sleep=no_sleep) as f:
+                await f.load_robots()
+                return await f.fetch(f"{BASE}/scheme/a/details", label="Details")
+        res = _run(go())
+        assert res.error == error and res.blocked_by_policy and location not in seen
+
+    def test_robots_redirect_to_login_stops(self, phase1_settings):
+        from services.mahadbt.http_client import PoliteFetcher, RobotsUnavailable
+
+        def handler(request):
+            if request.url.path == "/robots.txt":
+                return httpx.Response(302, headers={"location": f"{BASE}/login"})
+            return httpx.Response(200, headers={"content-type": "text/html"}, text='<input type="password">')
+
+        async def go():
+            async with PoliteFetcher(phase1_settings, transport=httpx.MockTransport(handler), sleep=no_sleep) as f:
+                await f.load_robots()
+        with pytest.raises(RobotsUnavailable):
+            _run(go())
+
+    def test_reverted_content_becomes_current(self, svc_env):
+        settings, portal, make = svc_env
+
+        async def go():
+            client, db = await make()
+            try:
+                for variant in (1, 2, 1):
+                    portal.alpha_variant = variant
+                    await _discover(settings, portal, db)
+                alpha = await db.scholarships.find_one({"name": "Test Scheme Alpha"}, {"_id": 0})
+                return alpha, await db.scheme_extracted_content.count_documents({"scheme_id": alpha["id"]})
+            finally:
+                await client.drop_database(settings.db_name)
+                client.close()
+        alpha, versions = _run(go())
+        assert versions == 2 and alpha["latest_content_version"] == 1

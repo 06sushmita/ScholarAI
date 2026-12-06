@@ -167,7 +167,7 @@ class DiscoveryService:
         content_hash = sha256(parsed.full_text)
         same = await self.db.scheme_extracted_content.find_one({"scheme_id": scheme_id, "content_hash": content_hash}, {"_id": 0, "version": 1})
         if same:
-            return same["version"]
+            return same["version"]  # caller marks this (possibly older) version as the current one
         latest = await self.db.scheme_extracted_content.find_one({"scheme_id": scheme_id}, {"_id": 0, "version": 1}, sort=[("version", -1)])
         version = (latest["version"] if latest else 0) + 1
         await self.db.scheme_extracted_content.insert_one({

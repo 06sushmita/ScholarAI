@@ -17,6 +17,7 @@ Rules: no vector DBs, no OCR, no fabricated data, the LLM never decides eligibil
 ## Implemented
 - 2026-12-06: Requirements acknowledged.
 - 2026-12-06: Phase 0 complete. Health endpoints, config validation, DB/LLM modules, logging, errors, landing/status/policy UI, recon probe + docs. Backend pytest 80/80 passed. The testing agent reported 13 findings; 4 fixed (concurrent live LLM calls, stale healthy display, diagnostics re-triggering live checks, frontend timeout for live checks).
+- 2026-12-06: NEW PHASE 1 complete (awaiting approval). Emergent-managed Clerk auth (Google + email/password) with student/admin roles stored in `users` (ADMIN_EMAIL allowlist); 10 collections with $jsonSchema validators + indexes (db_schema.py); student profiles (optional fields = unknown); MahaDBT 2.0 Details-only discovery (services/mahadbt: polite fetcher with robots-first, manual redirect checks, GR block, retries, 429 stop; listing/Details parsers; versioned content; document metadata registration); public scheme APIs; admin monitor/logs/status/retry/review/audit; users/roles page; frontend screens. Backend pytest 143/143. The real portal is unreachable (robots ConnectTimeout) and the honest failure is recorded.
 
 ## Recon key finding
 mahadbt2.maharashtra.gov.in is unreachable from this environment (ConnectTimeout). Secondary sources say the Details button may be behind login. Must be resolved before Phase 2.
@@ -30,5 +31,6 @@ mahadbt2.maharashtra.gov.in is unreachable from this environment (ConnectTimeout
 - Only the phase the user explicitly authorizes is implemented; awaiting the new Phase 1 prompt.
 
 ## Backlog
+- Phase 1 open review items (iteration_2): schemes listed without a Details control are not recorded; /school-student not in MAHADBT_LISTING_PATHS; a listing with 0 parsed entries still marks the run completed; department heuristic may pick a page heading; admins can promote any user (not limited to ADMIN_EMAIL); removing an email from ADMIN_EMAIL does not revoke; attempt counter double-increments; signed-out JWT valid until expiry (~60s); duplicate inline text in parser; plus smaller UI/perf items.
 - Phase 0 open review items: recon probe should stop on robots failure/429 and record redirects; README per-app .env steps; summary should include AI status; failed live checks cached 5 min; no frontend unit test files; CORS headers on unhandled 500s; LLM live endpoint has no rate limit.
 - P0: Phase 1 on approval → Phase 8.
