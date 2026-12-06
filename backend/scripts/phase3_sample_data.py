@@ -202,7 +202,7 @@ async def _main():
     svc = RuleService(db)
     for sid in ids.values():
         if not await db.eligibility_rules.count_documents({"scheme_id": sid}, limit=1):
-            await svc.import_drafts(sid, {"user_id": "system:sample-seed"})
+            await svc.import_drafts(sid, {"user_id": "system:demo-seed"})
     print(f"SAMPLE data ready: {len(ids)} schemes across {len(CATEGORIES)} categories")
 
 
