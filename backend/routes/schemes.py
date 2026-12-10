@@ -10,6 +10,12 @@ from routes.deps import get_db
 router = APIRouter(prefix="/api/schemes", tags=["schemes"])
 PUBLIC_FIELDS = {"_id": 0, "dedupe_key": 0}
 SOURCE_FIELDS = {"_id": 0, "raw_html": 0}
+EDUCATION_SCHEME_FILTER = {
+    "$or": [
+        {"category": {"$regex": r"College Student|School Student", "$options": "i"}},
+        {"name": {"$regex": r"scholarship|pre-matric|post-matric|student|educational|tuition|hostel|fellowship|pre-examination training|aiims|shikshan|vidyarthi|freeship|stipend", "$options": "i"}},
+    ]
+}
 
 
 def scheme_filter(status: Optional[str], department: Optional[str], q: Optional[str], category: Optional[str] = None) -> dict:
@@ -31,15 +37,19 @@ async def list_schemes(request: Request, q: Optional[str] = Query(None, max_leng
                        category: Optional[str] = Query(None, max_length=200),
                        status: Optional[str] = Query(None, pattern="^(" + "|".join(SCHEME_STATUSES) + ")$"),
                        extracted_only: bool = Query(False),
+                       education_only: bool = Query(True),
                        page: int = Query(1, ge=1, le=1000), page_size: int = Query(20, ge=1, le=100)):
     db = get_db(request)
     query = scheme_filter(status, department, q, category)
     if extracted_only and not status:
         query["extraction_status"] = {"$in": ["extracted", "partially_extracted"]}
+    if education_only:
+        query = {"$and": [query, EDUCATION_SCHEME_FILTER]} if query else dict(EDUCATION_SCHEME_FILTER)
     total = await db.scholarships.count_documents(query)
     items = await db.scholarships.find(query, PUBLIC_FIELDS).sort("name", 1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
-    departments = sorted(d for d in await db.scholarships.distinct("department") if d)
-    categories = sorted(c for c in await db.scholarships.distinct("category") if c)
+    facet_filter = EDUCATION_SCHEME_FILTER if education_only else {}
+    departments = sorted(d for d in await db.scholarships.distinct("department", facet_filter) if d)
+    categories = sorted(c for c in await db.scholarships.distinct("category", facet_filter) if c)
     return {"items": items, "total": total, "page": page, "page_size": page_size, "departments": departments, "categories": categories}
 
 

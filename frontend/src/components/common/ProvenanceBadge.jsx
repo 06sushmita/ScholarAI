@@ -8,7 +8,6 @@ export const PROVENANCE = {
 
 export const ProvenanceBadge = ({ kind, testId }) => {
   const p = PROVENANCE[kind];
-  if (!p || kind === "sample") return null;
   return (
     <TooltipProvider delayDuration={150}>
       <Tooltip>

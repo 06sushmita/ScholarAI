@@ -148,10 +148,8 @@ export default function SuggestionsPage() {
   }
 
   const data = query.data;
-  const eligible = [...(data?.eligible || [])].sort((a, b) => (a.scheme_name || "").localeCompare(b.scheme_name || ""));
-  const needInfo = [...(data?.need_more_info || [])].sort(
-    (a, b) => (a.missing_fields?.length || 0) - (b.missing_fields?.length || 0) || (a.scheme_name || "").localeCompare(b.scheme_name || "")
-  );
+  const eligible = data?.eligible || [];
+  const needInfo = data?.need_more_info || [];
   const notEligible = [...(data?.not_eligible || [])].sort((a, b) => (a.scheme_name || "").localeCompare(b.scheme_name || ""));
 
   return (

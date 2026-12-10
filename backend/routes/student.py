@@ -27,6 +27,104 @@ def _profile_to_attrs(profile: Optional[dict]) -> dict:
     return {k: v for k, v in profile.items() if k in ATTRIBUTES and v is not None}
 
 
+MAX_SUGGESTIONS = 7
+_SCHOOL_LEVELS = {"pre_matric", "ssc"}
+_POST_SCHOOL_LEVELS = {"hsc", "iti", "diploma", "undergraduate", "postgraduate", "doctorate"}
+_MINORITY_RELIGIONS = {"muslim", "islam", "christian", "sikh", "buddhist", "jain", "parsi", "zoroastrian", "jew", "jewish"}
+_CATEGORY_TOKENS = {
+    "OPEN": ("general", "open category", "open"),
+    "EWS": ("ews", "economically weaker"),
+    "SC": ("scheduled caste", " sc ", "(sc)", "-sc-"),
+    "ST": ("scheduled tribe", " st ", "(st)", "-st-"),
+    "OBC": ("other backward", "obc"),
+    "SBC": ("special backward", "sbc"),
+    "SEBC": ("socially and educationally backward", "sebc"),
+    "VJ_A": ("vjnt", "vimukta", "vj"),
+    "NT_B": ("vjnt", "nomadic tribe", "nt"),
+    "NT_C": ("vjnt", "nomadic tribe", "nt"),
+    "NT_D": ("vjnt", "nomadic tribe", "nt"),
+}
+
+
+def _profile_relevance_score(result: dict, attrs: dict) -> int:
+    """Rank schemes by how specifically they match the user's profile attributes."""
+    score = len(result.get("satisfied") or []) * 10
+    cat = (result.get("category") or "").lower()
+    name = (result.get("scheme_name") or "").lower()
+    padded_name = f" {name} "
+    satisfied_attrs = {c.get("attribute") for c in (result.get("conditions") or []) if c.get("result") == "TRUE"}
+
+    edu = attrs.get("education_level")
+    if edu in _SCHOOL_LEVELS:
+        if "school" in cat or "pre-matric" in name or "pre matric" in name:
+            score += 30
+        elif "college" in cat or "post-matric" in name or "post matric" in name or "phd" in name or "higher education" in name:
+            score -= 30
+    elif edu in _POST_SCHOOL_LEVELS:
+        if "college" in cat or "post-matric" in name or "post matric" in name or "higher education" in name or "technical" in name:
+            score += 25
+        elif "school" in cat or "pre-matric" in name or "pre matric" in name:
+            score -= 30
+        if edu != "hsc" and "junior level" in name:
+            score -= 20
+        if edu == "hsc" and any(k in name for k in ("11th", "12th", "junior")):
+            score += 25
+        if edu == "doctorate" and any(k in name for k in ("phd", "ph.d", "fellowship", "research")):
+            score += 25
+        if edu in ("diploma", "iti") and any(k in name for k in ("diploma", "iti", "technical", "vocational")):
+            score += 20
+
+    user_cat = attrs.get("category")
+    if user_cat:
+        if user_cat != "OPEN" and "category" in satisfied_attrs:
+            score += 20
+        user_tokens = _CATEGORY_TOKENS.get(user_cat, ())
+        matched_own_cat = any(tok in padded_name for tok in user_tokens)
+        if matched_own_cat:
+            score += 35
+        else:
+            # Penalize schemes explicitly named for a different reservation category
+            for other_cat, tokens in _CATEGORY_TOKENS.items():
+                if other_cat != user_cat and any(tok in padded_name for tok in tokens):
+                    score -= 40
+                    break
+
+    religion = (attrs.get("religion") or "").strip().lower()
+    if "minority" in name and religion:
+        if religion in _MINORITY_RELIGIONS:
+            score += 30
+        else:
+            score -= 100
+
+    if attrs.get("disability") is True and ("disability" in satisfied_attrs or "divyang" in cat or "disability" in name):
+        score += 25
+    elif attrs.get("disability") is False and ("divyang" in cat or "disability" in name):
+        score -= 50
+
+    if attrs.get("is_farmer") is True and ("is_farmer" in satisfied_attrs or "farmer" in name):
+        score += 15
+    if attrs.get("hostel_resident") is True and ("hostel_resident" in satisfied_attrs or "hostel" in name):
+        score += 15
+    if attrs.get("gender") == "female" and ("gender" in satisfied_attrs or "girl" in name or "women" in name):
+        score += 15
+    if attrs.get("annual_family_income") is not None and "annual_family_income" in satisfied_attrs:
+        score += 10
+    return score
+
+
+def _top_unique(items: list, limit: int, seen_names: set) -> list:
+    out = []
+    for r in items:
+        key = (r.get("scheme_name") or "").strip().lower()
+        if key in seen_names:
+            continue
+        seen_names.add(key)
+        out.append(r)
+        if len(out) >= limit:
+            break
+    return out
+
+
 async def _compute_suggestions(db, profile: Optional[dict], lang: str = "en") -> dict:
     as_of = datetime.now(ZoneInfo("Asia/Kolkata")).date()
     attrs = _profile_to_attrs(profile)
@@ -41,11 +139,18 @@ async def _compute_suggestions(db, profile: Optional[dict], lang: str = "en") ->
             "as_of": as_of.isoformat(),
             "language": lang,
         }
-    eligible = sorted([r for r in verified_results if r["status"] == ELIGIBLE], key=lambda r: (r["scheme_name"] or "").lower())
-    need_more_info = sorted(
-        [r for r in verified_results if r["status"] == NEEDS_INFO],
-        key=lambda r: (len(r.get("missing_fields") or []), (r["scheme_name"] or "").lower()),
+    seen_names = set()
+    eligible_sorted = sorted(
+        [r for r in verified_results if r["status"] == ELIGIBLE],
+        key=lambda r: (-_profile_relevance_score(r, attrs), (r["scheme_name"] or "").lower()),
     )
+    eligible = _top_unique(eligible_sorted, MAX_SUGGESTIONS, seen_names)
+    remaining = max(0, MAX_SUGGESTIONS - len(eligible))
+    need_sorted = sorted(
+        [r for r in verified_results if r["status"] == NEEDS_INFO],
+        key=lambda r: (len(r.get("missing_fields") or []), -_profile_relevance_score(r, attrs), (r["scheme_name"] or "").lower()),
+    )
+    need_more_info = _top_unique(need_sorted, remaining, seen_names)
     not_eligible = sorted([r for r in verified_results if r["status"] == NOT_ELIGIBLE], key=lambda r: (r["scheme_name"] or "").lower())
     return {
         "eligible": eligible,
@@ -115,6 +220,34 @@ async def get_suggestions(request: Request, lang: Optional[str] = Query(None, pa
     return await _compute_suggestions(db, profile, lang=use_lang)
 
 
+def _clean_sections(sections: list) -> list:
+    """Strip scraper-bleed trailing headings, empty wrapper sections, and duplicates."""
+    if not sections:
+        return []
+    cleaned = []
+    seen = set()
+    for i, s in enumerate(sections):
+        heading = (s.get("heading") or "").strip()
+        text = (s.get("text") or "").strip()
+        if i + 1 < len(sections):
+            next_h = (sections[i + 1].get("heading") or "").strip()
+            if next_h and text.lower().endswith(next_h.lower()):
+                text = text[: len(text) - len(next_h)].strip()
+        for suffix in (" FAQs", " FAQ"):
+            if text.endswith(suffix):
+                text = text[: -len(suffix)].strip()
+        if not text:
+            continue
+        if heading.lower() == "documents required" and text.lower() in ("required documents as per gr", "as per gr"):
+            continue
+        key = (heading.lower(), text.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append({**s, "heading": heading, "text": text})
+    return cleaned
+
+
 @router.get("/schemes/{scheme_id}")
 async def get_student_scheme_detail(
     scheme_id: str,
@@ -146,11 +279,20 @@ async def get_student_scheme_detail(
             "evidence": dr.get("evidence"),
         })
     documents = await db.documents.find({"scheme_id": scheme_id}, {"_id": 0}).sort("discovered_at", 1).to_list(200)
+    content = None
+    if scheme.get("latest_content_version"):
+        content = await db.scheme_extracted_content.find_one(
+            {"scheme_id": scheme_id, "version": scheme["latest_content_version"]},
+            {"_id": 0},
+        )
+        if content and content.get("sections"):
+            content = {**content, "sections": _clean_sections(content["sections"])}
     return {
         "scheme": scheme,
         "evaluation": evaluation,
         "required_documents": required_documents,
         "documents": documents,
+        "content": content,
         "language": use_lang,
     }
 

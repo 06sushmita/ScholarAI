@@ -1,5 +1,5 @@
 import "@/App.css";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { I18nProvider } from "@/i18n/I18nContext";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
@@ -10,7 +10,7 @@ import LandingPage from "@/pages/LandingPage";
 import SystemStatusPage from "@/pages/SystemStatusPage";
 import SourcePolicyPage from "@/pages/SourcePolicyPage";
 import NotFoundPage from "@/pages/NotFoundPage";
-import { SignInPage, SignUpPage } from "@/pages/AuthPages";
+import { LoginPage, RegisterPage, SignInPage, SignUpPage } from "@/pages/AuthPages";
 import ProfilePage from "@/pages/ProfilePage";
 import SuggestionsPage from "@/pages/SuggestionsPage";
 import DocumentsChecklistPage from "@/pages/DocumentsChecklistPage";
@@ -39,8 +39,8 @@ function App() {
               <Route index element={<LandingPage />} />
               <Route path="status" element={<SystemStatusPage />} />
               <Route path="policy" element={<SourcePolicyPage />} />
-              <Route path="login" element={<Navigate to="/sign-in" replace />} />
-              <Route path="register" element={<Navigate to="/sign-up" replace />} />
+              <Route path="login" element={<LoginPage />} />
+              <Route path="register" element={<RegisterPage />} />
               <Route path="sign-in/*" element={<SignInPage />} />
               <Route path="sign-up/*" element={<SignUpPage />} />
               <Route path="schemes" element={<SchemesPage />} />

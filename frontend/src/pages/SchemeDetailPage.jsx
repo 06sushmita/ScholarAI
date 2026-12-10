@@ -35,7 +35,7 @@ function StudentSchemeView({ schemeId }) {
     return <ErrorState title="Scheme not available" message={normalizeError(q.error).message} onRetry={q.refetch} />;
   }
 
-  const { scheme, evaluation, required_documents: reqDocs = [] } = q.data;
+  const { scheme, evaluation, required_documents: reqDocs = [], documents = [], content } = q.data;
   const conditions = evaluation?.conditions || [];
   const satisfied = conditions.filter((c) => c.result === "TRUE");
   const failed = conditions.filter((c) => c.result === "FALSE");
@@ -74,7 +74,7 @@ function StudentSchemeView({ schemeId }) {
 
       <PageHeader
         title={scheme.name}
-        description={scheme.department || "Maharashtra Government"}
+        description={[scheme.category, scheme.department || "Maharashtra Government"].filter(Boolean).join(" · ")}
         actions={<StatusChip status={evaluation?.status} />}
       />
 
@@ -86,7 +86,7 @@ function StudentSchemeView({ schemeId }) {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className={failed.length > 0 ? "grid gap-6 lg:grid-cols-2" : "grid gap-6"}>
         <section className="rounded-lg border bg-white p-5" data-testid="conditions-satisfied-section">
           <h2 className="flex items-center gap-2 text-base font-semibold text-emerald-900">
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -106,14 +106,12 @@ function StudentSchemeView({ schemeId }) {
           )}
         </section>
 
-        <section className="rounded-lg border bg-white p-5" data-testid="conditions-failed-section">
-          <h2 className="flex items-center gap-2 text-base font-semibold text-red-900">
-            <XCircle className="h-4 w-4" aria-hidden="true" />
-            {t("schemeDetail.conditionsFailed")} ({failed.length})
-          </h2>
-          {failed.length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">{t("schemeDetail.none")}</p>
-          ) : (
+        {failed.length > 0 && (
+          <section className="rounded-lg border bg-white p-5" data-testid="conditions-failed-section">
+            <h2 className="flex items-center gap-2 text-base font-semibold text-red-900">
+              <XCircle className="h-4 w-4" aria-hidden="true" />
+              {t("schemeDetail.conditionsFailed")} ({failed.length})
+            </h2>
             <ul className="mt-3 space-y-3">
               {failed.map((c) => (
                 <li key={c.rule_id} className="space-y-2 border-b pb-3 last:border-b-0 last:pb-0">
@@ -122,8 +120,8 @@ function StudentSchemeView({ schemeId }) {
                 </li>
               ))}
             </ul>
-          )}
-        </section>
+          </section>
+        )}
       </div>
 
       <section className="rounded-lg border bg-white p-5" data-testid="missing-info-section">
@@ -145,11 +143,9 @@ function StudentSchemeView({ schemeId }) {
         )}
       </section>
 
-      <section className="rounded-lg border bg-white p-5" data-testid="required-documents-section">
-        <h2 className="text-base font-semibold">{t("schemeDetail.requiredDocuments")}</h2>
-        {reqDocs.length === 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground">{t("schemeDetail.none")}</p>
-        ) : (
+      {reqDocs.length > 0 && (
+        <section className="rounded-lg border bg-white p-5" data-testid="required-documents-section">
+          <h2 className="text-base font-semibold">{t("schemeDetail.requiredDocuments")}</h2>
           <ul className="mt-3 space-y-2">
             {reqDocs.map((doc) => (
               <li key={doc.id} className="flex items-center gap-2.5 text-sm">
@@ -163,8 +159,48 @@ function StudentSchemeView({ schemeId }) {
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      <section className="rounded-lg border bg-white p-5" data-testid="scheme-full-details-section">
+        <h2 className="text-base font-semibold">Full Scheme Details</h2>
+        {!content?.sections?.length ? (
+          <p className="mt-3 text-sm text-muted-foreground">No additional details have been extracted for this scheme yet.</p>
+        ) : (
+          <div className="mt-4 space-y-5">
+            {content.sections.map((s, i) => (
+              <div key={i} className="border-b pb-4 last:border-b-0 last:pb-0">
+                {s.heading && <h3 className="text-sm font-semibold text-slate-900">{s.heading}</h3>}
+                <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-700">{s.text}</p>
+              </div>
+            ))}
+          </div>
         )}
       </section>
+
+      {documents.length > 0 && (
+        <section className="rounded-lg border bg-white p-5" data-testid="scheme-documents-section">
+          <h2 className="text-base font-semibold">Official Linked Documents ({documents.length})</h2>
+          <ul className="mt-3 space-y-2 text-sm">
+            {documents.map((doc) => (
+              <li key={doc.id || doc.url} className="flex items-center justify-between gap-2 border-b pb-2 last:border-b-0 last:pb-0">
+                <span className="text-slate-800">{doc.title || doc.url}</span>
+                {doc.url && (
+                  <a
+                    href={doc.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline"
+                  >
+                    Open
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {scheme.details_url && (
         <section className="rounded-lg border bg-white p-5 text-sm">

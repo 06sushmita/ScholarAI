@@ -42,6 +42,8 @@ async def current_member(request: Request, user: dict = Depends(require_user)) -
     uid = user["user_id"]
     member = await db.users.find_one({"user_id": uid}, {"_id": 0})
     if member is None or not member.get("role"):
+        if not os.environ.get("CLERK_SECRET_KEY"):
+            raise HTTPException(status_code=401, detail="Session expired. Please sign in again.")
         email, is_admin = await run_in_threadpool(_clerk_identity, uid, request.app.state.settings.admin_emails)
         role = "admin" if is_admin else DEFAULT_ROLE
         now = now_iso()

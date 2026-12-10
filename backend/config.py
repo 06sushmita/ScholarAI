@@ -41,7 +41,6 @@ class Settings:
     mahadbt_max_retries: int = 2
     mahadbt_browser_enabled: bool = True
     mahadbt_browser_path: Optional[str] = None
-    mahadbt_proxy_url: Optional[str] = None
     mahadbt_max_listing_pages: int = 50
     mahadbt_render_timeout_seconds: float = 25.0
 
@@ -66,16 +65,6 @@ def _non_negative_int(env: Mapping[str, str], name: str, default: str) -> int:
     if not raw.isdigit():
         raise ConfigError(f"{name} must be a non-negative integer")
     return int(raw)
-
-
-def _proxy_url(raw: Optional[str]) -> Optional[str]:
-    """A proxy address must include a port (host:port); anything else, such as a website link, is ignored."""
-    from urllib.parse import urlsplit
-    raw = (raw or "").strip()
-    try:
-        return raw if raw and urlsplit(raw).port else None
-    except ValueError:
-        return None
 
 
 def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
@@ -113,7 +102,6 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         mahadbt_timeout_seconds=_positive_number(env, "MAHADBT_TIMEOUT_SECONDS", "20", float),
         mahadbt_max_retries=_non_negative_int(env, "MAHADBT_MAX_RETRIES", "2"),
         mahadbt_browser_enabled=(env.get("MAHADBT_BROWSER_ENABLED") or "true").strip().lower() in ("1", "true", "yes"),
-        mahadbt_proxy_url=_proxy_url(env.get("MAHADBT_PROXY_URL")),
         mahadbt_browser_path=(env.get("MAHADBT_BROWSER_PATH") or "").strip() or next(
             (p for p in (shutil.which(n) for n in ("google-chrome", "chromium", "chromium-browser")) if p), None),
         mahadbt_max_listing_pages=_positive_number(env, "MAHADBT_MAX_LISTING_PAGES", "50", int),

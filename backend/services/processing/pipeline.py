@@ -211,7 +211,7 @@ class ProcessingService:
             now = now_iso()
             latest = await self.db.scholarship_rules.find_one({"scheme_id": scheme_id}, {"_id": 0, "version": 1}, sort=[("version", -1)])
             version = (latest["version"] if latest else 0) + 1
-            if self.llm and self.llm.configured:
+            if self.llm and self.llm.configured and llm_module.LlmChat is not None:
                 candidates, meta1 = await llm_module.extract_candidate_conditions(self.llm, scheme["name"], segments, PROFILE_ATTRIBUTES)
                 await self.db.extraction_runs.update_one({"id": run_id}, {"$push": {"llm_calls": meta1}})
                 cand_docs = []

@@ -2,6 +2,7 @@
 from datetime import date
 from typing import Optional
 
+from routes.schemes import EDUCATION_SCHEME_FILTER
 from services.eligibility.engine import ENGINE_VERSION, UNDER_REVIEW, evaluate_scheme, result_hash
 from utils.common import new_id, now_iso
 
@@ -33,6 +34,8 @@ async def evaluate(db, attrs: dict, as_of: date, category: Optional[str] = None,
         q["category"] = category
     if scheme_ids:
         q["id"] = {"$in": scheme_ids}
+    else:
+        q = {"$and": [q, EDUCATION_SCHEME_FILTER]} if q else dict(EDUCATION_SCHEME_FILTER)
     schemes = await db.scholarships.find(q, {"_id": 0, "dedupe_key": 0}).sort("name", 1).to_list(5000)
     results = []
     for s in schemes:

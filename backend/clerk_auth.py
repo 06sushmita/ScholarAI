@@ -109,8 +109,32 @@ def _jwks_client(secret_key: str) -> jwt.PyJWKClient:
     )
 
 
+def _local_secret() -> str:
+    return os.environ.get("AUTH_SECRET") or os.environ.get("CLERK_SECRET_KEY") or "msea-local-dev-secret-change-in-prod"
+
+
+def create_local_token(user_id: str, email: str, role: str) -> str:
+    import time
+    now = int(time.time())
+    payload = {"sub": user_id, "email": email, "role": role, "iat": now, "exp": now + 86400 * 7}
+    return jwt.encode(payload, _local_secret(), algorithm="HS256")
+
+
+def verify_local_token(token: str) -> dict:
+    try:
+        return jwt.decode(token, _local_secret(), algorithms=["HS256"], leeway=5)
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+
+
 def verify_session_token(token: str) -> dict:
     """Return the verified claims of a Clerk session token, or raise 401."""
+    try:
+        header = jwt.get_unverified_header(token)
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    if header.get("alg") == "HS256":
+        return verify_local_token(token)
     if not _secret_key():
         raise HTTPException(status_code=401, detail="Invalid or expired session")
     try:
@@ -122,7 +146,7 @@ def verify_session_token(token: str) -> dict:
 
 def require_user(request: Request) -> dict:
     """FastAPI dependency: the signed-in user from `Authorization: Bearer`
-    (frontend getToken()) or `__session` cookie; user["user_id"] is stable."""
+    (frontend getToken() or local JWT) or `__session` cookie; user["user_id"] is stable."""
     auth = request.headers.get("authorization", "")
     token = auth[7:] if auth.lower().startswith("bearer ") else request.cookies.get("__session", "")
     if not token:

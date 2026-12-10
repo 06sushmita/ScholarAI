@@ -60,7 +60,7 @@ COLLECTIONS = {
     },
     "scheme_categories": {
         "validator": _schema(["id", "name", "url", "source", "first_seen_at"], {
-            "id": S, "name": S, "url": S, "source": {"enum": ["homepage", "configured"]},
+            "id": S, "name": S, "url": S, "source": {"enum": ["homepage", "configured", "snapshot"]},
             "status": {"enum": ["listed", "unavailable", None]}, "page_count": INT_NULL, "last_scheme_count": INT_NULL,
             "extraction_method": S_NULL, "first_seen_at": S, "last_seen_at": S_NULL, "last_run_id": S_NULL,
         }),

@@ -51,6 +51,8 @@ __pycache__/
 *pyc*
 venv/
 .venv/
+.pytest_cache/
+**/.pytest_cache/
 
 # Development tools
 chainlit.md
@@ -88,7 +90,12 @@ memory/test_credentials.md
 android-sdk/
 
 # overlay black-box crash/user-report dumps — session data, never history
-**/.emergent/recordings/
+.emergent/
+**/.emergent/
+.screenshots/
+.gitconfig
+test-reports/
+test_reports/
 *.env
 credentials.json
 *.key
