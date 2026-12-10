@@ -200,6 +200,19 @@ def parse_listing(html: str, base_url: str) -> list[ListingEntry]:
     return entries
 
 
+def has_static_listing_without_details(html: str) -> bool:
+    """True for server-rendered pages (e.g. /farmer) that list schemes or Apply links without Details controls."""
+    soup = BeautifulSoup(html or "", "html.parser")
+    for tag in soup(["script", "style", "noscript", "nav", "header", "footer"]):
+        tag.decompose()
+    root = soup.select_one("main, [role=main], article") or soup.body or soup
+    if len(_text(root)) < 300:
+        return False
+    has_list_items = len(root.find_all("li")) >= 2
+    has_apply = any(re.search(r"\bapply\b", control_label(el) or "", re.I) for el in root.find_all(["a", "button"]))
+    return has_list_items or has_apply
+
+
 NEXT_LABEL_RE = re.compile(r"^\s*(next|next\s+page|पुढील|→|›|»|>|>>)\s*$", re.IGNORECASE)
 
 

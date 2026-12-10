@@ -48,15 +48,26 @@ export default function AdminDiscoveryPage() {
   });
 
   const events = (logsQuery.data?.items || []).flatMap((run) =>
-    (run.events || []).map((ev) => ({
-      url: ev.url || "—",
-      action: ev.event || run.trigger || "crawl",
-      status: ev.level === "error" || ev.error ? "failed" : run.status,
-      error: ev.error || "",
-      at: ev.at || run.started_at,
-    }))
+    (run.events || []).map((ev) => {
+      const eventError = ev.error || (Array.isArray(ev.notes) ? ev.notes.join(", ") : "");
+      const eventStatus =
+        ev.level === "error" || ev.error
+          ? "failed"
+          : ev.level === "warning"
+            ? "warning"
+            : ev.status || "completed";
+      return {
+        url: ev.url || ev.scheme || ev.category || ev.scheme_id || "—",
+        action: ev.event || run.trigger || "crawl",
+        status: eventStatus,
+        error: eventError,
+        at: ev.at || run.started_at,
+      };
+    })
   );
-  const filteredEvents = failuresOnly ? events.filter((e) => e.status === "failed" || Boolean(e.error)) : events;
+  const filteredEvents = failuresOnly
+    ? events.filter((e) => e.status === "failed" || e.status === "warning" || Boolean(e.error))
+    : events;
   const wasBlocked =
     latest &&
     (latest.status === "blocked" ||
@@ -119,7 +130,15 @@ export default function AdminDiscoveryPage() {
         <section className="rounded-lg border bg-white p-4 text-sm" data-testid="discovery-summary-card">
           <div className="flex flex-wrap items-center gap-3">
             <StatusChip
-              status={latest.status === "completed" ? "ACTIVE" : latest.status === "running" ? "PENDING_REVIEW" : "QUARANTINED"}
+              status={
+                latest.status === "completed"
+                  ? "ACTIVE"
+                  : latest.status === "running"
+                    ? "PENDING_REVIEW"
+                    : latest.status === "completed_with_errors"
+                      ? "NEEDS_MORE_INFORMATION"
+                      : "REJECTED"
+              }
               label={latest.status}
             />
             <span className="tnum text-xs text-muted-foreground">{formatDateTime(latest.started_at)}</span>
@@ -176,11 +195,23 @@ export default function AdminDiscoveryPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredEvents.slice(0, 100).map((row, idx) => (
+                  filteredEvents.slice(0, 500).map((row, idx) => (
                     <tr key={idx}>
                       <td className="max-w-[260px] break-all p-3 text-xs">{row.url}</td>
                       <td className="p-3 text-xs">{row.action}</td>
-                      <td className="p-3 text-xs">{row.status}</td>
+                      <td className="p-3 text-xs">
+                        <span
+                          className={
+                            row.status === "failed"
+                              ? "font-medium text-red-700"
+                              : row.status === "warning"
+                                ? "font-medium text-amber-700"
+                                : "text-emerald-700"
+                          }
+                        >
+                          {row.status}
+                        </span>
+                      </td>
                       <td className="p-3 text-xs text-red-700">{row.error || "—"}</td>
                       <td className="tnum whitespace-nowrap p-3 text-xs text-muted-foreground">{formatDateTime(row.at)}</td>
                     </tr>

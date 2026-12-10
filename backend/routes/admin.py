@@ -91,7 +91,7 @@ async def admin_schemes(request: Request, _: dict = Depends(admin_only), q: Opti
     if category:
         query["category"] = category
     total = await db.scholarships.count_documents(query)
-    items = await db.scholarships.find(query, {"_id": 0}).sort("updated_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    items = await db.scholarships.find(query, {"_id": 0}).sort([("last_successful_extraction_at", -1), ("updated_at", -1)]).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 

@@ -150,13 +150,22 @@ const Row = ({ s, selected, onSelect }) => {
       </td>
       <td className="p-3 text-xs text-slate-700">{s.department || "—"}</td>
       <td className="max-w-[200px] break-all p-3 text-xs">
-        {s.details_url ? (
-          <a href={s.details_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+        {s.details_url || s.listing_url ? (
+          <a href={s.details_url || s.listing_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
             Portal link <ExternalLink className="h-3 w-3" />
           </a>
         ) : "—"}
       </td>
-      <td className="p-3"><ExtractionBadge status={s.extraction_status} /></td>
+      <td className="p-3">
+        <ExtractionBadge status={s.extraction_status} />
+        {s.failure_reason && (
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {s.failure_reason === "details_content_empty"
+              ? "No Details content on MahaDBT portal"
+              : s.failure_reason.replace(/_/g, " ")}
+          </p>
+        )}
+      </td>
       <td className="tnum whitespace-nowrap p-3 text-xs">{formatDateTime(s.updated_at || s.last_successful_extraction_at)}</td>
       <td className="whitespace-nowrap p-3">
         <div className="flex flex-wrap gap-1.5">
@@ -195,15 +204,24 @@ export default function AdminSchemesPage() {
   return (
     <div data-testid="admin-schemes-page" className="space-y-5">
       <PageHeader title="Scheme monitor" description="Discovered schemes, source URLs, documents, and extraction triggers." />
-      <div className="flex flex-wrap gap-2">
-        <select aria-label="Filter by status" data-testid="admin-status-filter" value={status} onChange={(e) => setStatus(e.target.value)} className="h-10 rounded-md border bg-white px-3 text-sm">
-          <option value="">All statuses</option>
-          {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
-        </select>
-        <select aria-label="Filter by category" data-testid="admin-category-filter" value={category} onChange={(e) => setCategory(e.target.value)} className="h-10 rounded-md border bg-white px-3 text-sm">
-          <option value="">All categories</option>
-          {(dash.data?.categories || []).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
-        </select>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          <select aria-label="Filter by status" data-testid="admin-status-filter" value={status} onChange={(e) => setStatus(e.target.value)} className="h-10 rounded-md border bg-white px-3 text-sm">
+            <option value="">All statuses</option>
+            {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
+          </select>
+          <select aria-label="Filter by category" data-testid="admin-category-filter" value={category} onChange={(e) => setCategory(e.target.value)} className="h-10 rounded-md border bg-white px-3 text-sm">
+            <option value="">All categories</option>
+            {(dash.data?.categories || []).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+          </select>
+        </div>
+        {dash.data?.totals && (
+          <p className="text-xs text-muted-foreground" data-testid="admin-schemes-summary">
+            Total: <strong className="text-foreground">{dash.data.totals.total}</strong>
+            {" · "}Extracted: <strong className="text-emerald-700">{dash.data.totals.extracted}</strong>
+            {" · "}No portal details: <strong className="text-amber-700">{dash.data.totals.failed}</strong>
+          </p>
+        )}
       </div>
 
       {selectedScheme && <SchemeDocumentsPanel scheme={selectedScheme} onClose={() => setSelectedScheme(null)} />}

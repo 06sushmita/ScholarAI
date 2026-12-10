@@ -47,7 +47,7 @@ const RulesTab = ({ facets }) => {
   const [f, setF] = useState(EMPTY);
   const [page, setPage] = useState(1);
   const set = (k) => (v) => { setF((p) => ({ ...p, [k]: v })); setPage(1); };
-  const q = useQuery({ queryKey: ["rules", "list", f, page], queryFn: () => ruleService.list({ ...f, page, page_size: 50 }), placeholderData: (p) => p });
+  const q = useQuery({ queryKey: ["rules", "list", f, page], queryFn: () => ruleService.list({ ...f, page, page_size: 50 }), placeholderData: (p) => p, refetchOnMount: "always" });
   const importAll = useMutation({
     mutationFn: () => ruleService.importAllDrafts(),
     onSuccess: (d) => {
@@ -189,19 +189,33 @@ const Summary = ({ facets }) => {
   return (
     <div className="mb-6 space-y-4" data-testid="rules-summary">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
-        {cols.map((s) => (
-          <div key={s} className="rounded-lg border bg-white p-3" data-testid={`summary-${s}`}>
-            <p className="text-xs text-muted-foreground">{s.replace(/_/g, " ").toLowerCase()}</p>
-            <p className="tnum text-2xl font-semibold">{facets?.by_status?.[s] ?? 0}</p>
-          </div>
-        ))}
+        {cols.map((s) => {
+          const val = s === "ADMIN_APPROVED"
+            ? (facets?.human_approved ?? facets?.by_status?.[s] ?? 0)
+            : (facets?.by_status?.[s] ?? 0);
+          return (
+            <div key={s} className="rounded-lg border bg-white p-3" data-testid={`summary-${s}`}>
+              <p className="text-xs text-muted-foreground">{s.replace(/_/g, " ").toLowerCase()}</p>
+              <p className="tnum text-2xl font-semibold">{val}</p>
+              {s === "ADMIN_APPROVED" && (
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  {facets?.by_status?.ADMIN_APPROVED ?? 0} awaiting activation
+                </p>
+              )}
+            </div>
+          );
+        })}
       </div>
       {cats.length > 0 && (
         <div className="overflow-x-auto rounded-lg border bg-white">
           <table className="w-full min-w-[720px] text-xs" data-testid="category-matrix">
             <thead className="bg-slate-50 text-left text-muted-foreground"><tr><th className="p-2">Category (current versions)</th>{cols.map((c) => <th key={c} className="p-2 text-right">{c.replace(/_/g, " ").toLowerCase()}</th>)}</tr></thead>
             <tbody>{cats.map(([cat, row]) => (
-              <tr key={cat} className="border-t"><td className="p-2 font-medium">{cat}</td>{cols.map((c) => <td key={c} className="tnum p-2 text-right">{row[c] || 0}</td>)}</tr>))}</tbody>
+              <tr key={cat} className="border-t"><td className="p-2 font-medium">{cat}</td>{cols.map((c) => (
+                <td key={c} className="tnum p-2 text-right">
+                  {c === "ADMIN_APPROVED" ? (facets?.human_approved_by_category?.[cat] ?? row[c] ?? 0) : (row[c] || 0)}
+                </td>
+              ))}</tr>))}</tbody>
           </table>
         </div>
       )}
@@ -210,7 +224,7 @@ const Summary = ({ facets }) => {
 };
 
 export default function AdminRulesPage() {
-  const facets = useQuery({ queryKey: ["rules", "facets"], queryFn: ruleService.facets });
+  const facets = useQuery({ queryKey: ["rules", "facets"], queryFn: ruleService.facets, refetchOnMount: "always" });
   return (
     <div data-testid="admin-rules-page">
       <PageHeader title="Rule verification" description="Every AI-drafted rule must pass six automatic checks and an administrator's approval before it can be activated. Only active rules are used for eligibility." />

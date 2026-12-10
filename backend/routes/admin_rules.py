@@ -137,9 +137,18 @@ async def rule_facets(request: Request, _: dict = Depends(admin_only)):
     async for row in db.eligibility_rules.aggregate([{"$match": {"$or": [{"is_head": True}, {"status": "ACTIVE"}]}},
                                                     {"$group": {"_id": {"c": "$scheme_snapshot.category", "s": "$status"}, "n": {"$sum": 1}}}]):
         matrix.setdefault(row["_id"]["c"] or "Uncategorised", {})[row["_id"]["s"]] = row["n"]
+    human_approved_by_category = {}
+    async for row in db.eligibility_rules.aggregate([
+        {"$match": {"status": {"$in": ["ADMIN_APPROVED", "ACTIVE"]},
+                    "approval.approved_by": {"$nin": [None, "auto_verified", "system"]}}},
+        {"$group": {"_id": "$scheme_snapshot.category", "n": {"$sum": 1}}},
+    ]):
+        human_approved_by_category[row["_id"] or "Uncategorised"] = row["n"]
+    human_approved = sum(human_approved_by_category.values())
     schemes = await db.scholarships.find({}, {"_id": 0, "id": 1, "name": 1, "category": 1, "department": 1, "data_provenance": 1}).sort("name", 1).to_list(5000)
     versions = sorted(v for v in await db.eligibility_rules.distinct("evidence.source_content_version") if v is not None)
     return {"statuses": RULE_STATUSES, "verification_statuses": VSTATUSES, "by_status": by_status, "by_category": matrix,
+            "human_approved": human_approved, "human_approved_by_category": human_approved_by_category,
             "categories": sorted({s["category"] for s in schemes if s.get("category")}),
             "departments": sorted({s["department"] for s in schemes if s.get("department")}), "schemes": schemes,
             "source_types": ["details_page", "pdf"], "content_versions": versions, "gates": GATE_NAMES,

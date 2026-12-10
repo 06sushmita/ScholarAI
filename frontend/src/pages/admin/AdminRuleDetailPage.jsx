@@ -103,7 +103,7 @@ const Actions = ({ rule }) => {
   const m = useMutation({
     mutationFn: ({ fn }) => fn(),
     onSuccess: (r, { msg }) => {
-      toast.success(msg); setDlg(null); qc.invalidateQueries({ queryKey: ["rules"] });
+      toast.success(msg); setDlg(null); qc.invalidateQueries({ queryKey: ["rules"] }); qc.invalidateQueries({ queryKey: ["admin"] });
       if (r?.id && r.id !== rule.id) nav(`/admin/rules/${r.id}`);
     },
     onError: (e) => toast.error(normalizeError(e).message),

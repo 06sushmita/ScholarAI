@@ -17,7 +17,8 @@ from pymongo import ReturnDocument
 from config import Settings
 from services.mahadbt.browser import BrowserRenderer, BrowserUnavailable, RenderResult
 from services.mahadbt.http_client import FetchResult, PoliteFetcher, RobotsUnavailable
-from services.mahadbt.parser import ListingEntry, find_next_page, parse_categories, parse_details, parse_listing, title_conflict
+from services.mahadbt.parser import (ListingEntry, find_next_page, has_static_listing_without_details,
+                                     parse_categories, parse_details, parse_listing, title_conflict)
 from utils.common import audit, new_id, normalize_text, now_iso, scheme_dedupe_key, sha256
 
 logger = logging.getLogger("app.discovery")
@@ -88,8 +89,9 @@ class DiscoveryService:
     # ---------- full discovery ----------
     async def run_discovery(self, run_id: str) -> dict:
         summary = {"categories_discovered": 0, "categories_processed": 0, "listing_pages": 0, "schemes_found": 0, "new_schemes": 0,
-                   "extracted": 0, "partially_extracted": 0, "failed": 0, "inaccessible": 0, "documents_registered": 0,
-                   "no_linked_documents": 0, "browser_renders": 0, "gr_links_ignored": 0, "listing_errors": 0}
+                   "extracted": 0, "partially_extracted": 0, "failed": 0, "empty_details": 0, "inaccessible": 0,
+                   "documents_registered": 0, "no_linked_documents": 0, "browser_renders": 0, "gr_links_ignored": 0,
+                   "listing_errors": 0}
         async with _run_lock:
             browser = None
             try:
@@ -183,6 +185,10 @@ class DiscoveryService:
                 break
             entries = parse_listing(res.text, res.final_url or url)
             if not entries:
+                if not pages and has_static_listing_without_details(res.text):
+                    await self._event(run_id, "info", "listing_no_details_controls", category=cat["name"], url=res.final_url or url)
+                    pages.append({"page_no": 1, "url": res.final_url or url, "entries": [], "method": "http"})
+                    break
                 js_next = True  # nothing visible without scripts
                 break
             pages.append({"page_no": len(pages) + 1, "url": res.final_url or url, "entries": entries, "method": "http"})
@@ -359,7 +365,12 @@ class DiscoveryService:
         parsed = parse_details(html, final)
         if parsed.status == "failed":
             await self._set_status(sid, "failed", ";".join(parsed.notes), False)
-            await self._event(run_id, "error", "details_extraction_failed", scheme_id=sid, notes=parsed.notes)
+            if method == "inline_modal" and parsed.notes == ["details_content_empty"]:
+                await self._event(run_id, "warning", "details_content_empty_upstream", scheme_id=sid,
+                                  scheme=scheme["name"], category=scheme.get("category"), notes=parsed.notes)
+                return {"status": "empty_details"}
+            await self._event(run_id, "error", "details_extraction_failed", scheme_id=sid,
+                              scheme=scheme["name"], category=scheme.get("category"), notes=parsed.notes)
             return {"status": "failed"}
         others = set(seen_names) - {normalize_text(scheme["name"]).casefold()}
         if title_conflict(parsed.title, scheme["name"], others, parsed.full_text):

@@ -77,6 +77,8 @@ class LLMService:
     async def complete(self, system_message: str, prompt: str, timeout: Optional[float] = None) -> str:
         if not self.configured:
             raise LLMNotConfiguredError("EMERGENT_LLM_KEY is not configured")
+        if LlmChat is None or UserMessage is None:
+            raise LLMError("Emergent LLM integration is not installed")
         chat = LlmChat(
             api_key=self._settings.emergent_llm_key,
             session_id=f"msea-{uuid.uuid4()}",
